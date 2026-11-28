@@ -1788,14 +1788,15 @@ const MEM_ORDER=['role','now','hard','unc','vote','pub','sight'];
 function memFlat(C){const m=[];for(const k of MEM_ORDER)m.push(...C[k]);return m;}
 function botMemories(b,M){return memFlat(memClasses(b,M));}
 function topAccused(M){const sc={};for(const c of M.claims)if(['accuse','witness','contra','vent','tracked'].includes(c.type)&&!(M.aiOn&&c.type==='contra'))sc[c.target]=(sc[c.target]||0)+1;let best=null,bv=0;for(const k in sc)if(sc[k]>bv){bv=sc[k];best=+k;}return best==null?'':G.agents[best].name;}
-function aiBody(b,M){const A=G.agents;const C=memClasses(b,M);const body={botId:b.name,meeting:{phase:M.phase==='vote'?'voting':'discussion',round:M.round||G.round||1,accused:topAccused(M),dead:A.filter(a=>!a.alive).map(a=>a.name)},
-  memories:[],chat:M.lines.slice(0,M.shown).filter(l=>l.who!==-2&&!l.ghost).map(l=>({speaker:l.who>=0?A[l.who].name:'System',text:String(l.text).slice(0,280)})).slice(-30),targets:A.filter(a=>a.alive&&a!==b).map(a=>a.name)};
- return packBody(body,C);}
+function aiBody(b,M){const A=G.agents;const C=memClasses(b,M);const allChat=M.lines.slice(0,M.shown).filter(l=>l.who!==-2&&!l.ghost).map(l=>({speaker:l.who>=0?A[l.who].name:'System',text:String(l.text).slice(0,280)}));const body={botId:b.name,meeting:{phase:M.phase==='vote'?'voting':'discussion',round:M.round||G.round||1,accused:topAccused(M),dead:A.filter(a=>!a.alive).map(a=>a.name)},
+  memories:[],chat:[],targets:A.filter(a=>a.alive&&a!==b).map(a=>a.name)};
+ body.chat=allChat.slice(-30);/* newest 30; the rest are counted in packBody's "Left out to fit" line */
+ return packBody(body,C,{chat:allChat.length-body.chat.length});}
 // 4000-byte budget. Order: oldest chat down to 6 lines; then round-robin oldest public note / oldest own sighting;
 // then remaining chat; then uncertain, own votes, this-meeting notes, oldest hard evidence. Role lines are never trimmed.
 // Nothing is dropped silently: once anything is trimmed, one memory line right after the role lines says how much was
 // left out (counted exactly), and that line is inside the same 4000-byte check.
-function packBody(body,C){let dc=0,dm=0,dr=0,dt=0;
+function packBody(body,C,pre){let dc=(pre&&pre.chat)||0,dm=0,dr=0,dt=0;/* pre.chat: older chat lines the caller already left out */
  const mark=()=>{if(!(dc||dm||dr||dt))return null;const p=[];const n=(k,w)=>k+' '+w+(k===1?'':'s');if(dc)p.push(n(dc,'older chat message'));if(dm)p.push(n(dm,'older note'));if(dr)p.push(n(dr,'role note')+' shortened');if(dt)p.push(n(dt,'other player')+' not listed');return 'Left out to fit: '+p.join(', ')+'.';};
  const mems=()=>{const m=memFlat(C),k=mark();if(k)m.splice(C.role.length,0,k);return m;};
  const fits=()=>{body.memories=mems();const s0=JSON.stringify(body);return byteLen(s0)<=4000?s0:null;};let str=fits();let rr=0;
