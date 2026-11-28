@@ -5,7 +5,8 @@
 // Requests rejected before the reservation cost nothing. Model routing (Groq optional, Workers AI 70B, 8B): providers.js.
 
 const ROOM = 'TESTAI1';
-const BUDGET_CAP = 5;          // code constant; per mode (budget:dryrun, budget:real); no route can change or reset it
+const BUDGET_CAP = 12;         // code constant; per mode (budget:dryrun, budget:real); no route can change or reset it.
+                               // 12 fits one --compare run (5 x 8B + 5 x 70B) plus 2 spare. Counters never reset (stricter than daily).
 const MAX_INPUT_CHARS = 4000;  // what the MODEL receives (system prompt + rendered brief) stays below this; see fitMessages
 const MAX_BODY_CHARS = 24000;  // transport cap on the raw request: above the largest body the contract can use
                                // (30 chat x 280 + 40 memories x 300 + 12 targets + 8 options). Larger -> 413 body_too_large.
@@ -14,7 +15,7 @@ const LOCK_MS = 20000;         // sequential only: one call in flight; a stuck l
 const TOKEN_RX = /^[A-Za-z0-9_-]{16,128}$/;
 
 import { handleReply } from './turn.js';
-import { callModel } from './providers.js';
+import { callModel, MODEL_OVERRIDES } from './providers.js';
 import { normalizeRequest } from './contract.js';
 import { fitMessages, dryReply } from './prompt.js';
 
@@ -36,6 +37,7 @@ async function sha256(s) {
 
 export default {
   async fetch(req, env) {
+    const started = Date.now(); // the provider deadline counts from here
     const url = new URL(req.url);
     if (url.pathname !== '/room/' + ROOM + '/ai') return json(404, { error: 'not_found' });
     if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
@@ -53,6 +55,9 @@ export default {
     if (body.length > MAX_BODY_CHARS) return json(413, { error: 'too_large', reason: 'body_too_large', limit: MAX_BODY_CHARS });
     let reqObj; try { reqObj = JSON.parse(body); if (!reqObj || typeof reqObj !== 'object' || Array.isArray(reqObj)) throw 0; } catch (_) { return json(400, { error: 'bad_json' }); }
     // a request the model cannot act on (no identity, no role, options outside play, ...) is refused before any reservation
+    // benchmark-only model override: valid only behind X-Test-Key (checked above); unknown value -> 400, no budget used
+    const ov = (req.headers.get('X-Model-Override') || '').trim().toLowerCase();
+    if (ov && !(ov in MODEL_OVERRIDES)) return json(400, { error: 'bad_request', reason: 'bad_request:model_override', allowed: Object.keys(MODEL_OVERRIDES) });
     const nr = normalizeRequest(reqObj);
     if (!nr.ok) return json(400, { error: 'bad_request', reason: nr.reason });
     const nreq = nr.req;
@@ -72,8 +77,8 @@ export default {
     }
     try {
       // dry run feeds the fixed reply through the same extraction + validation as a real one
-      const call = dry ? { raw: JSON.stringify(dryReply(nreq)), provider: 'dryrun', model: null, attempts: [] } : await callModel(env, messages);
-      const raw = call.raw, src = { provider: call.provider, model: call.model, attempts: call.attempts };
+      const call = dry ? { raw: JSON.stringify(dryReply(nreq)), provider: 'dryrun', model: ov ? MODEL_OVERRIDES[ov] : null, attempts: [], usage: null } : await callModel(env, messages, { started, override: ov || undefined });
+      const raw = call.raw, src = { provider: call.provider, model: call.model, attempts: call.attempts, usage: call.usage || null, override: ov || null, latency_ms: Date.now() - started };
       const h = handleReply(raw, nreq);
       // well-formed but useless/inconsistent for this phase: an explicit fallback signal, never a fake turn
       if (!h.ok && h.unavailable) return json(200, { unavailable: true, reason: h.reason, omitted, via: h.via, ...src, dryrun: dry, mode: r.mode, used: r.used, cap: BUDGET_CAP });
@@ -82,7 +87,7 @@ export default {
       return json(200, Object.assign({}, h.turn, { grounding: h.grounding, omitted, via: h.via, ...src, dryrun: dry, mode: r.mode, used: r.used, cap: BUDGET_CAP }));
     } catch (e) {
       const to = e && e.message === 'timeout';
-      return json(to ? 504 : 502, { error: to ? 'timeout' : 'provider_error', attempts: (e && e.attempts) || [], mode: r.mode, used: r.used, cap: BUDGET_CAP });
+      return json(to ? 504 : 502, { error: to ? 'timeout' : 'provider_error', attempts: (e && e.attempts) || [], override: ov || null, latency_ms: Date.now() - started, mode: r.mode, used: r.used, cap: BUDGET_CAP });
     } finally {
       await budget.fetch('https://do/unlock', { method: 'POST' }); // releases the in-flight lock only; the count stays
     }

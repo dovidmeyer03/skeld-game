@@ -94,6 +94,19 @@ for (const c of PROVIDER_CASES) { let ok = false, info = ''; try { ok = await c.
   env.AI = { run: async () => { throw new Error('down'); } };
   const r2 = await post(env, readFileSync(new URL('v1_witness.json', dir), 'utf8'));
   check('provider', 'worker real mode: all providers down -> 502 provider_error, reservation kept', r2.status === 502 && r2.json.error === 'provider_error' && r2.json.used === 2 && r2.json.attempts.length === 3, `${r2.status} used=${r2.json.used}`);
+  // override through the worker: invalid value -> 400 before any reservation; valid -> forced model, latency + usage reported
+  const env2 = makeEnv(); env2.DRYRUN = '0';
+  env2.AI = { run: async m => ({ response: { say: 'I saw White kill Red in Med Lab.', vote: null, beliefs: { White: 'suspect' }, plan: 'Vote White.', act: null }, usage: { prompt_tokens: 900, completion_tokens: 50, total_tokens: 950 } }) };
+  const witness = readFileSync(new URL('v1_witness.json', dir), 'utf8');
+  const bad = await post(env2, witness, { 'X-Model-Override': 'gpt-4' });
+  check('provider', 'worker: unknown X-Model-Override -> 400, no budget used', bad.status === 400 && bad.json.reason === 'bad_request:model_override', `${bad.status} ${bad.json.reason}`);
+  const g8 = await post(env2, witness, { 'X-Model-Override': '8b' }), g70 = await post(env2, witness, { 'X-Model-Override': '70b' });
+  check('provider', 'worker: override 8b / 70b force the model and report latency_ms + usage; budget counts both', g8.status === 200 && g70.status === 200 && g8.json.model.includes('3.1-8b') && g70.json.model.includes('3.3-70b')
+    && g8.json.override === '8b' && Number.isFinite(g8.json.latency_ms) && g8.json.usage.total_tokens === 950 && g8.json.used === 1 && g70.json.used === 2, `8b ${g8.json.model} used=${g8.json.used}; 70b ${g70.json.model} used=${g70.json.used}`);
+  // budget cap is 12: one --compare run (10 calls) fits
+  const env3 = makeEnv(); let last;
+  for (let i = 0; i < 13; i++) last = await post(env3, witness);
+  check('provider', 'budget cap 12: calls 1-12 admitted, 13th -> 429', last.status === 429 && last.json.cap === 12 && last.json.used === 12, `${last.status} used=${last.json.used}/${last.json.cap}`);
 }
 
 // (4) behavior properties

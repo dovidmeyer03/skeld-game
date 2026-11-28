@@ -1,6 +1,7 @@
 // Provider-routing tests, fully offline: globalThis.fetch and env.AI are stubs that record calls. Any real network
 // attempt throws. Run as part of test/run.js.
-import { callModel, GROQ_URL, GROQ_MODEL, CF_MODELS, MAX_TOKENS } from '../src/providers.js';
+import { callModel, GROQ_URL, GROQ_MODEL, CF_MODELS, MAX_TOKENS, REQUEST_DEADLINE_MS, CLIENT_TIMEOUT_MS, MIN_ATTEMPT_MS, MODEL_OVERRIDES } from '../src/providers.js';
+import { execFileSync } from 'node:child_process';
 
 const TURN = JSON.stringify({ say: 'I saw White kill Red in Med Lab.', vote: null, beliefs: { White: 'suspect' }, plan: 'Vote White.', act: null });
 const MSGS = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'brief' }];
@@ -59,5 +60,36 @@ export const PROVIDER_CASES = [
     fakeFetch(() => resp(429, '{}')); const AI = fakeAI(() => { throw new Error('down'); });
     try { await callModel({ AI, GROQ_API_KEY: 'secret-k' }, MSGS); blockNetwork(); return false; }
     catch (e) { blockNetwork(); return e.message === 'provider_error' && e.attempts.map(a => a.outcome).join() === 'http_429,error,error' && !JSON.stringify(e.attempts).includes('secret-k'); }
+  } },
+  // ---- deadline: the worker always answers inside REQUEST_DEADLINE_MS
+  { name: 'deadline: with < MIN_ATTEMPT_MS left no provider is started; error is timeout', run: async () => {
+    blockNetwork(); const AI = fakeAI(() => ({ response: TURN }));
+    try { await callModel({ AI }, MSGS, { started: Date.now() - (REQUEST_DEADLINE_MS - MIN_ATTEMPT_MS + 500) }); return false; }
+    catch (e) { return e.message === 'timeout' && AI.calls.length === 0 && e.attempts.filter(a => a.outcome === 'skipped_deadline').length === 2; }
+  } },
+  { name: 'deadline: a hung 70B call is cut at the remaining budget and the 8B fallback is not started late', run: async () => {
+    blockNetwork(); const AI = fakeAI(m => new Promise(() => {})); // never answers
+    const t0 = Date.now(), started = t0 - (REQUEST_DEADLINE_MS - 2500);
+    try { await callModel({ AI }, MSGS, { started }); return false; }
+    catch (e) { const took = Date.now() - started;
+      return e.message === 'timeout' && AI.calls.length === 1 && took <= REQUEST_DEADLINE_MS + 200 && e.attempts.map(a => a.outcome).join() === 'skipped_no_key,timeout,skipped_deadline'; }
+  } },
+  { name: 'deadline: client timeout = worker deadline + 2 s, and matches index.html on packbody-omit-marker', run: async () => {
+    if (CLIENT_TIMEOUT_MS !== REQUEST_DEADLINE_MS + 2000) return false;
+    let html; try { html = execFileSync('git', ['show', 'packbody-omit-marker:index.html'], { maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (_) { console.log('  (packbody-omit-marker not available locally; skipped the cross-branch part)'); return true; }
+    const d = +(html.match(/AI_WORKER_DEADLINE_MS=(\d+)/) || [])[1], t = (html.match(/AI_TIMEOUT_MS=AI_WORKER_DEADLINE_MS\+(\d+)/) || [])[1];
+    return d === REQUEST_DEADLINE_MS && d + +t === CLIENT_TIMEOUT_MS;
+  } },
+  // ---- benchmark override
+  { name: "override '8b': exactly the 8B model, Groq skipped even with a key, usage passed through (numbers only)", run: async () => {
+    const f = fakeFetch(() => groqOK()); const AI = fakeAI(() => ({ response: TURN, usage: { prompt_tokens: 812, completion_tokens: 64, total_tokens: 876, junk: 'x' } }));
+    const r = await callModel({ AI, GROQ_API_KEY: 'k' }, MSGS, { override: '8b' }); blockNetwork();
+    return f.length === 0 && AI.calls.length === 1 && AI.calls[0].model === MODEL_OVERRIDES['8b'] && r.model === MODEL_OVERRIDES['8b']
+      && JSON.stringify(r.usage) === JSON.stringify({ prompt_tokens: 812, completion_tokens: 64, total_tokens: 876 }) && r.attempts[0].outcome === 'skipped_override' && typeof r.attempts[1].ms === 'number';
+  } },
+  { name: "override '70b': no fallback to 8B when it fails (apples to apples)", run: async () => {
+    blockNetwork(); const AI = fakeAI(() => { throw new Error('down'); });
+    try { await callModel({ AI }, MSGS, { override: '70b' }); return false; }
+    catch (e) { return AI.calls.length === 1 && AI.calls[0].model === MODEL_OVERRIDES['70b'] && e.attempts.filter(a => a.provider === 'workers-ai').length === 1; }
   } },
 ];

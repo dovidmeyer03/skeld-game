@@ -2,7 +2,7 @@
 
 No provider calls, deploys or credentials were used for anything in this report. Offline fixtures **cannot prove live behavior**: they prove what the worker sends to the model and what it accepts or rejects. The model's behavior needs a future live test.
 
-Run `node test/run.js` (Node 18+; `fetch` is replaced by a blocker, so any network attempt fails). It has 209 checks: the 191 below plus 12 provider-routing checks and 6 more busy/worker checks. `node test/chain.js` (Playwright + git; network blocked) runs the game's real builders end to end (18 checks). `node test/smoke_live.js` rehearses the 5-scenario live smoke test offline.
+Run `node test/run.js` (Node 18+; `fetch` is replaced by a blocker, so any network attempt fails). It has 217 checks: the 191 below plus 20 provider-routing/deadline/override/budget checks and 6 more busy/worker checks. `node test/chain.js` (Playwright + git; network blocked) runs the game's real builders end to end (18 checks). `node test/smoke_live.js` rehearses the 5-scenario live smoke test offline.
 
 | Suite | Checks |
 |---|---|
@@ -192,6 +192,24 @@ The game page raised no errors.
 - A step is skipped or abandoned on: no key, HTTP 429 or any other non-2xx, network error, timeout (15 s per attempt) or an empty reply.
 - A reply that is well-formed but useless is **not** retried on the next model, which keeps the cost bounded.
 
+**Deadline (aligned with the game client):**
+- All provider attempts must finish within **`REQUEST_DEADLINE_MS` = 10 s**, counted from when the request arrived.
+- Each attempt gets only the time left, and no attempt starts with under 1.5 s left.
+- The game client (`index.html` on `packbody-omit-marker`) waits `AI_TIMEOUT_MS` = 10 s + 2 s. So the worker always answers before the client gives up, and a reply the worker already paid for is never orphaned.
+- `test/run.js` reads that branch's `index.html` and checks the two constants stay in sync.
+
+**Benchmark override:**
+- Header `X-Model-Override: 8b | 70b`, honored only behind a valid `X-Test-Key`.
+- It forces exactly that one Workers AI model: no Groq and no fallback, so both models answer the same requests.
+- Any other value → 400 before any reservation.
+
+**Responses now also carry:**
+- `latency_ms`, measured from the request arriving;
+- `ms` for each attempt;
+- `usage`: token counts the provider returned, numbers only.
+
+**Budget cap:** **12** per mode. One `--compare` run (5 × 8B + 5 × 70B = 10) fits, with 2 spare. Counters still never reset, which is stricter than a daily reset.
+
 **What the caller sees:**
 - Every response reports `provider`, `model` and `attempts` (`provider`/`model`/`outcome` for each try).
 - The key is never returned.
@@ -218,6 +236,23 @@ The game page raised no errors.
 - Memories are now allowed up to 120 lines. The game can send about 43, all memory classes at their caps plus the marker.
 - Whatever normalization trims is counted in the same visible "omitted" markers.
 - This is tested with 45 chat lines and 130 memory lines.
+
+## 8B vs 70B benchmark (`smoke_live.js --compare`): prepared, rehearsed offline
+
+**`--compare`** runs the same 5 game-built meetings twice, first with `X-Model-Override: 8b` and then with `70b`, and prints:
+- each reply's `say`, `vote`, `beliefs`, `plan`, `act` and `grounding`;
+- `provider`, `model`, `attempts` and `usage`;
+- server latency and round-trip time;
+- a side-by-side table with per-model totals.
+
+**Offline rehearsal (no flags besides `--compare`):** the worker runs in real mode against a **stub** AI binding that simulates latency and usage, with all network blocked.
+- Result: 10/10 valid turns, each with the forced model, latency and usage reported; budget 10/12 after the run.
+- The stub's numbers are not measurements.
+
+**Live:**
+- `WORKER_URL=… TEST_KEY=… HOST_TOKEN=… node test/smoke_live.js --live --compare`: 10 calls.
+- `--live` alone: the 5 default-routed calls.
+- Not run: no credentials or deployed worker in this session.
 
 ## Live smoke test (5 calls): prepared, not run
 
