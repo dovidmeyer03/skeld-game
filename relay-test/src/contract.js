@@ -49,7 +49,8 @@ const ROLE_LINE = /^(You are crew|You are secretly a Saboteur|Your claimed locat
 export function normalizeRequest(o) {
   if (!isPlain(o)) return { ok: false, reason: 'bad_request:not_object' };
   const v2 = o.v === 2;
-  const memories = (Array.isArray(o.memories) ? o.memories : []).filter(x => typeof x === 'string').map(x => x.slice(0, 300)).slice(0, 40);
+  const memAll = (Array.isArray(o.memories) ? o.memories : []).filter(x => typeof x === 'string').map(x => x.slice(0, 300));
+  const memories = memAll.slice(0, 120); // beyond 120 lines: counted in the brief's "older notes omitted" marker, never silent
   const name = v2 ? (isPlain(o.me) ? o.me.name : null) : o.botId;
   if (typeof name !== 'string' || !NAME_RX.test(name)) return { ok: false, reason: 'bad_request:no_identity' };
   const role = v2 ? (isPlain(o.me) ? o.me.role : null) : roleFromMemories(memories);
@@ -59,11 +60,12 @@ export function normalizeRequest(o) {
   if (!phase) return { ok: false, reason: 'bad_request:phase' };
   const targets = (Array.isArray(o.targets) ? o.targets : []).filter(t => typeof t === 'string' && NAME_RX.test(t) && t !== name).slice(0, 12);
   if (!targets.length) return { ok: false, reason: 'bad_request:no_targets' };
-  const chat = (Array.isArray(o.chat) ? o.chat : []).map(c => {
+  const chatAll = (Array.isArray(o.chat) ? o.chat : []).map(c => {
     if (isPlain(c)) return { speaker: str(c.speaker, 20) || '?', text: str(c.text, 280) };
     if (typeof c === 'string') { const i = c.indexOf(':'); return i > 0 && i < 20 ? { speaker: c.slice(0, i).trim(), text: c.slice(i + 1).trim().slice(0, 280) } : { speaker: '?', text: c.slice(0, 280) }; }
     return null;
-  }).filter(c => c && c.text).slice(-30);
+  }).filter(c => c && c.text);
+  const chat = chatAll.slice(-30); // older lines: counted in the brief's "older messages omitted" marker
   const dec = v2 ? (isPlain(o.decision) ? o.decision : null) : (isPlain(o.ext) ? o.ext : null);
   let options = dec && Array.isArray(dec.options) ? dec.options.filter(x => typeof x === 'string' && x.length <= 40).slice(0, 8) : [];
   if (options.length && phase !== 'play') return { ok: false, reason: 'bad_request:options_outside_play' };
@@ -81,7 +83,8 @@ export function normalizeRequest(o) {
       partners: v2 && isPlain(o.me) && Array.isArray(o.me.partners) ? o.me.partners.filter(t => typeof t === 'string').slice(0, 2) : [],
       roleLines: memories.filter(x => ROLE_LINE.test(x)),
       evidence: memories.filter(x => !ROLE_LINE.test(x) && !x.startsWith('EVENT: ')),
-      chat, targets, options, event, detail
+      chat, targets, options, event, detail,
+      dropped: { chat: chatAll.length - chat.length, memories: memAll.length - memories.length }
     }
   };
 }

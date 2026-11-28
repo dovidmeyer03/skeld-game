@@ -68,6 +68,8 @@ export function fitMessages(req, cap) {
   const ev = req.evidence.map((text, i) => ({ text, i, cls: evidenceClass(text) }));
   let chat = req.chat.map((c, i) => ({ c, i }));
   const om = {};
+  if (req.dropped && req.dropped.chat) om.chat = req.dropped.chat;       // trimmed at normalization: same visible marker
+  if (req.dropped && req.dropped.memories) om.other = req.dropped.memories;
   const view = () => ({ chat: chat.map(x => x.c), evidence: ev.map(x => x.text), om });
   const size = () => system.length + 1 + buildBrief(req, view()).length;
   const fits = () => size() < cap;

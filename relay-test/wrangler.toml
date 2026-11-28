@@ -9,7 +9,7 @@ DRYRUN = "1"                # "1" = fixed local reply, no model call (counts aga
                             # "0" = real model call (counts against budget:real). Flip via vars, no code change.
 
 [ai]
-binding = "AI"              # only used when DRYRUN != "1"
+binding = "AI"              # only used when DRYRUN != "1" (llama-3.3-70b-instruct-fp8-fast, fallback llama-3.1-8b-instruct-fp8-fast)
 
 [[durable_objects.bindings]]
 name = "BUDGET"
@@ -24,3 +24,5 @@ tag = "v1"
 new_sqlite_classes = ["BudgetCounter", "TestRoom"]
 
 # Secret TEST_KEY is NOT set at deploy: the owner sets it in the Cloudflare dashboard. Unset/empty -> every request 403.
+# Optional secret GROQ_API_KEY (Groq free tier, llama-3.3-70b-versatile): when set, Groq is tried first; on a missing
+# key, 429, any error, timeout or empty reply the worker falls back to Workers AI (70B, then 8B). Unset = Workers AI only.

@@ -2,7 +2,7 @@
 
 No provider calls, deploys or credentials were used for anything in this report. Offline fixtures **cannot prove live behavior**: they prove what the worker sends to the model and what it accepts or rejects. The model's behavior needs a future live test.
 
-Run `node test/run.js` (Node 18+, no network). It has 191 checks. `node test/chain.js` (Playwright + git; network blocked) runs the game's real builders end to end (18 checks).
+Run `node test/run.js` (Node 18+; `fetch` is replaced by a blocker, so any network attempt fails). It has 209 checks: the 191 below plus 12 provider-routing checks and 6 more busy/worker checks. `node test/chain.js` (Playwright + git; network blocked) runs the game's real builders end to end (18 checks). `node test/smoke_live.js` rehearses the 5-scenario live smoke test offline.
 
 | Suite | Checks |
 |---|---|
@@ -179,6 +179,66 @@ The game page raised no errors.
 - **`aiBody` pre-cap:** `aiBody` keeps only the newest 30 chat lines **before** `packBody` runs (`.slice(-30)`), and that pre-cap is still silent. The marker counts only what `packBody` trims. Fixing it would mean touching `aiBody`, which was out of scope ("packBody only").
 - **Accusations:** an accusation that exists only as a raw chat line can be trimmed away by `packBody`; the marker counts it. The game's normal chat path records accusations as claims, and `aiBody` sends the top-accused name in `meeting.accused`. That survives packing, and the worker turns it into the "you are being accused" warning.
 
+## Model routing (free tier only)
+
+`src/providers.js`; no paid APIs or other providers can be called.
+
+**Order:**
+1. **Groq free tier, `llama-3.3-70b-versatile`:** only when the optional `GROQ_API_KEY` secret is set.
+2. **Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`:** the default.
+3. **Workers AI `@cf/meta/llama-3.1-8b-instruct-fp8-fast`:** only if step 2 errors, times out or returns nothing.
+
+**Fallback rules:**
+- A step is skipped or abandoned on: no key, HTTP 429 or any other non-2xx, network error, timeout (15 s per attempt) or an empty reply.
+- A reply that is well-formed but useless is **not** retried on the next model, which keeps the cost bounded.
+
+**What the caller sees:**
+- Every response reports `provider`, `model` and `attempts` (`provider`/`model`/`outcome` for each try).
+- The key is never returned.
+- With `GROQ_API_KEY` unset nothing changes; that is tested.
+
+**Budget:** one reservation still covers one request, which can make at most 3 provider attempts.
+
+**Cost: not verified here.** The Cloudflare pricing pages could not be fetched from this session. A 70B call uses considerably more neurons than an 8B call. It stays $0 only while total use is within the daily free allocation, so check the current pricing before running many calls. That matters most for the production limits (`AI_ROOM_DAILY_NEURONS` 1,500, `AI_GLOBAL_DAILY_NEURONS` 8,000), which were sized for the 8B model.
+
+**Tests (offline, stubs only):**
+- no key → Workers AI 70B, Groq never contacted;
+- empty key = unset;
+- 70B error → 8B; 70B empty → 8B;
+- key set → Groq primary, with the correct request (URL, model, `max_tokens` 400, both messages, bearer header) and Workers AI not called;
+- Groq 429, 500, network error, or empty choices → Workers AI;
+- everything down → 502 `provider_error` listing all attempts and no key;
+- through the worker in real mode: 70B down → validated 8B turn with provenance; all down → 502, reservation kept.
+
+## Client chat pre-cap (branch `packbody-omit-marker`, `af389ac`)
+
+**Change:** `aiBody` still keeps the newest 30 chat lines, but it now passes the exact number it left out to `packBody`. That number is included in the `Left out to fit:` line, so every chat line is either sent or counted. The chain test measures this: a 59-line meeting gives `Left out to fit: 53 older chat messages, 8 older notes.`, matching exactly.
+
+**Worker-side counterpart:** `normalizeRequest` used to cap chat at 30 lines and memories at 40 without counting.
+- Memories are now allowed up to 120 lines. The game can send about 43, all memory classes at their caps plus the marker.
+- Whatever normalization trims is counted in the same visible "omitted" markers.
+- This is tested with 45 chat lines and 130 memory lines.
+
+## Live smoke test (5 calls): prepared, not run
+
+**Script:** `test/smoke_live.js` builds 5 meetings with the game's **real** `aiBody` + `packBody` (`packbody-omit-marker` build) and sends them through the worker:
+1. crewmate witnessed a kill;
+2. crewmate saw a vent exit;
+3. crewmate falsely accused (has a visual-task alibi);
+4. saboteur deflecting right after its kill;
+5. voting tiebreak between two accused players.
+
+**Offline rehearsal:** all 5 are accepted (200, 1,074–1,517 bytes, nothing omitted).
+
+**Not run live: blocked.** This session has no Cloudflare credential and no deployed test worker; the earlier one was deleted after the last retest.
+
+**To run it:**
+- deploy `relay-test/` with `DRYRUN = "0"` and `TEST_KEY` set (optionally `GROQ_API_KEY`);
+- run `WORKER_URL=… TEST_KEY=… HOST_TOKEN=… node test/smoke_live.js --live`;
+- it sends exactly 5 sequential requests and prints each reply.
+
+**Output content:** the worker returns the **validated** turn fields (`say`, `vote`, `beliefs`, `plan`, `act`) plus `provider`/`model`/`attempts`/`grounding`/`omitted`. A rejected reply comes back as a reason code and shape facts, never the model's text; that is unchanged policy.
+
 ## Known gaps / needs a future live test
 
 - **Whether the model now produces useful turns:** non-empty, grounded, consistent. Measure:
@@ -186,6 +246,7 @@ The game page raised no errors.
   - the `grounding.used` rate when evidence is present;
   - whether voting turns pick consistent targets.
 - **Input fitting:** the omission markers (worker and client) are visible to the model, but whether this model handles them well is untested.
+- **Model quality at 70B:** untested live, both on Groq and on Workers AI. So is the real neuron cost per call.
 - **The live-proof gap:** everything above is offline. No real game payload has been sent to a live model yet. Whether real bots then give useful, grounded, consistent turns can only be shown by a live test, which is not approved and was not run.
 - **Unverified prompt effects:** whether this model follows the per-phase rules, whether `beliefs` stays within 6 entries, and whether saboteur cover stories stay plausible.
 - **Truncation:** at `max_tokens` 400 with the richer prompt, truncation is still possible and would show as `extract:unbalanced`.

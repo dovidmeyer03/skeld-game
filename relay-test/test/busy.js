@@ -19,6 +19,8 @@ export const BUSY = [
   { name: 'play decision with 8 options and many memories', expect: 'fit',
     body: { v: 2, me: { name: 'Lime', role: 'saboteur', partners: ['Red'] }, phase: 'play', round: 4, memories: mem.slice(6, 40), targets: T12,
       decision: { event: 'choose_goal', detail: 'Choose what to do next.', options: ['task:Med Lab', 'task:Records', 'task:Cargo Bay', 'go:Observatory', 'go:Hydroponics', 'follow:Blue', 'avoid:Green', 'wander'] } } },
+  { name: 'over the normalization limits (45 chat lines, 130 memory lines): counted, not silent', expect: 'fit',
+    body: { v: 2, me: { name: 'Lime', role: 'crew' }, phase: 'discussion', round: 6, memories: ['You SAW Red kill Cyan in Med Lab (this round).'].concat([...Array(129)].map((_, k) => `Meeting ${1 + k} outcome: nobody was ejected.`)), chat: [...Array(45)].map((_, k) => ({ speaker: T12[k % 12], text: 'note number ' + k + ' end' })), targets: T12 } },
   { name: 'protected core alone exceeds the model cap', expect: 'cannot_fit',
     body: { v: 2, me: { name: 'Lime', role: 'crew' }, phase: 'discussion', round: 9, memories: [...Array(18)].map((_, k) => `You SAW ${T12[k % 12]} kill ${T12[(k + 1) % 12]} in ${rooms[k % 6]} (meeting ${k}). ` + 'x'.repeat(200)), chat: [], targets: T12 } },
   { name: 'raw body over the transport cap', expect: 'body_too_large', raw: 'x'.repeat(24001) },

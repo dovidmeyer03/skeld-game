@@ -17,6 +17,8 @@ import { normalizeRequest } from '../src/contract.js';
 import { fitMessages, evidenceClass } from '../src/prompt.js';
 import { fitAccounts } from './accounts.js';
 import { makeEnv, post } from './worker_e2e.js';
+import { blockNetwork } from './providers.js';
+blockNetwork(); // the worker side never touches the network here (dry run); any attempt fails loudly
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
@@ -56,7 +58,7 @@ function buildInPage(phase) {
     M.lines.push({ who: sp.id, text: `Line ${k}: I was doing my long task in Records, then I walked the hallway past Cargo Bay toward Med Lab and did not see anyone near the body before ${N(3)} reported it.` });
   }
   M.shown = M.lines.length;
-  const before = { memories: __K.botMemories(bot, M), chat: Math.min(30, M.lines.slice(0, M.shown).filter(l => l.who !== -2 && !l.ghost).length), players: A.length };
+  const before = { memories: __K.botMemories(bot, M), chat: M.lines.slice(0, M.shown).filter(l => l.who !== -2 && !l.ghost).length, players: A.length };
   const out = __K.aiBody(bot, M);
   return { out, before, bytes: new TextEncoder().encode(out).length, bot: bot.name };
 }
@@ -72,7 +74,7 @@ const { pg, errs } = await page(gameFile('packbody-omit-marker'));
 for (const phase of ['discuss', 'vote']) {
   const r = await pg.evaluate(buildInPage, phase);
   const body = JSON.parse(r.out), tag = phase === 'discuss' ? 'discussion' : 'voting';
-  check(`${tag}: busy input (players, chat, memories)`, r.before.players === 12 && r.before.chat >= 30 && r.before.memories.length >= 40, `${r.before.players} players, ${r.before.chat} chat lines after aiBody's 30-line cap, ${r.before.memories.length} memory lines`);
+  check(`${tag}: busy input (players, chat, memories)`, r.before.players === 12 && r.before.chat >= 30 && r.before.memories.length >= 40, `${r.before.players} players, ${r.before.chat} chat lines, ${r.before.memories.length} memory lines`);
   // (1) packBody: within budget, marker present with exact counts
   const mk = body.memories.find(x => x.startsWith('Left out to fit:')) || '';
   const keptMem = body.memories.filter(x => x !== mk).length, num = rx => +((mk.match(rx) || [])[1] || 0);

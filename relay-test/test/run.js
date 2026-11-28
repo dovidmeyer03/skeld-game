@@ -8,6 +8,8 @@ import { buildSystem, buildBrief, dryReply, fitMessages, evidenceClass } from '.
 import { BUSY } from './busy.js';
 import { fitAccounts } from './accounts.js';
 import { makeEnv, post } from './worker_e2e.js';
+import { PROVIDER_CASES, blockNetwork } from './providers.js';
+blockNetwork(); // no real network anywhere in this suite
 import { FIXTURES } from './fixtures.js';
 import { SCENARIOS, REQUESTS } from './behavior.js';
 
@@ -62,7 +64,7 @@ for (const bz of BUSY) {
   check('busy', bz.name + ': nothing silently lost', fit.ok && fitAccounts(req, fit), fit.ok ? 'omitted ' + JSON.stringify(fit.omitted) : '');
   if (fit.ok && req.phase !== 'play') {
     const brief = fit.messages[1].content, me = req.chat.filter(c => new RegExp('\\b' + req.name + '\\b').test(c.text));
-    check('busy', bz.name + ': messages addressed to the bot survive longer than others', me.filter(c => brief.includes(c.text.slice(0, 60))).length / Math.max(1, me.length) >= req.chat.filter(c => brief.includes(c.text.slice(0, 60))).length / req.chat.length);
+    check('busy', bz.name + ': messages addressed to the bot survive longer than others', !me.length || me.filter(c => brief.includes(c.text.slice(0, 60))).length / Math.max(1, me.length) >= req.chat.filter(c => brief.includes(c.text.slice(0, 60))).length / req.chat.length);
     check('busy', bz.name + ': accusation warning kept', !/WARNING/.test(buildBrief(req)) || /WARNING/.test(brief));
   }
   if (fit.ok) { const d = handleReply(JSON.stringify(dryReply(req)), req); check('busy', bz.name + ': dry-run turn validates', d.ok, d.ok ? 'ok' : d.reason); }
@@ -79,6 +81,19 @@ for (const bz of BUSY) {
     const ok = r.status === c.expect && (c.expect !== 200 || (!r.json.unavailable && r.json.omitted !== undefined)) && (!c.reason || r.json.reason === c.reason);
     check('worker', c.name, ok, `${r.status} ${r.json.reason || (r.json.unavailable ? 'unavailable' : 'turn')} omitted=${JSON.stringify(r.json.omitted || {})}`);
   }
+}
+
+// (3d) provider routing (stubs only)
+for (const c of PROVIDER_CASES) { let ok = false, info = ''; try { ok = await c.run(); } catch (e) { info = e.message; } check('provider', c.name, ok, info); }
+// real-mode worker path with stubbed providers: the response says which provider/model answered; reservation still counted
+{
+  const env = makeEnv(); env.DRYRUN = '0';
+  env.AI = { run: async m => { if (m.includes('70b')) throw new Error('down'); return { response: { say: 'I saw White kill Red in Med Lab.', vote: null, beliefs: { White: 'suspect' }, plan: 'Vote White.', act: null } }; } };
+  const r = await post(env, readFileSync(new URL('v1_witness.json', dir), 'utf8'));
+  check('provider', 'worker real mode: 70B down -> 8B answer validated, provenance reported', r.status === 200 && r.json.model === '@cf/meta/llama-3.1-8b-instruct-fp8-fast' && r.json.provider === 'workers-ai' && r.json.used === 1 && r.json.mode === 'real', `${r.status} ${r.json.provider} ${r.json.model}`);
+  env.AI = { run: async () => { throw new Error('down'); } };
+  const r2 = await post(env, readFileSync(new URL('v1_witness.json', dir), 'utf8'));
+  check('provider', 'worker real mode: all providers down -> 502 provider_error, reservation kept', r2.status === 502 && r2.json.error === 'provider_error' && r2.json.used === 2 && r2.json.attempts.length === 3, `${r2.status} used=${r2.json.used}`);
 }
 
 // (4) behavior properties

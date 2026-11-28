@@ -10,14 +10,14 @@ export function fitAccounts(req, fit) {
   // every evidence line is either shown verbatim or counted in a visible marker
   const shown = req.evidence.filter(e => brief.includes('- ' + e)).length;
   const counted = (om.public || 0) + (om.sightings || 0) + (om.votes || 0) + (om.other || 0);
-  if (shown + counted !== req.evidence.length) return false;
+  if (shown + counted !== req.evidence.length + ((req.dropped && req.dropped.memories) || 0)) return false;
   for (const [k, w] of [['public', 'older public notes'], ['sightings', 'older sightings'], ['votes', 'older records of your votes'], ['other', 'older notes']])
     if (!!om[k] !== brief.includes(`(${om[k]} ${w} omitted to fit)`)) return false;
   if (req.phase !== 'play') {
     const shownChat = req.chat.filter(c => brief.includes(`- ${c.speaker}: ${c.text}`)).length;
     const shortened = (brief.match(/^- .* …\[shortened\]$/gm) || []).length; // chat lines only (the header also names the marker)
     if (shortened !== (om.shortened || 0)) return false;
-    if (shownChat + shortened + (om.chat || 0) !== req.chat.length) return false;
+    if (shownChat + shortened + (om.chat || 0) !== req.chat.length + ((req.dropped && req.dropped.chat) || 0)) return false;
     if (!!om.chat !== /older messages omitted to fit/.test(brief)) return false;
     if (req.chat.length && !brief.includes(req.chat[req.chat.length - 1].text)) return false; // newest message always intact
   }

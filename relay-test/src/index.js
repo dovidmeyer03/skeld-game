@@ -2,21 +2,19 @@
 // Only route: POST /room/TESTAI1/ai  headers: X-Test-Key, X-Host-Token; body = client AI request JSON.
 // Everything else is 404. Order of checks: route 404 -> method 405 -> test key 403 -> host token 403 ->
 // size 413 -> JSON 400 -> budget reservation (429 when exhausted, 409 if another call is in flight) -> provider.
-// Requests rejected before the reservation cost nothing.
+// Requests rejected before the reservation cost nothing. Model routing (Groq optional, Workers AI 70B, 8B): providers.js.
 
 const ROOM = 'TESTAI1';
-const MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast'; // the only model this worker can call
 const BUDGET_CAP = 5;          // code constant; per mode (budget:dryrun, budget:real); no route can change or reset it
 const MAX_INPUT_CHARS = 4000;  // what the MODEL receives (system prompt + rendered brief) stays below this; see fitMessages
 const MAX_BODY_CHARS = 24000;  // transport cap on the raw request: above the largest body the contract can use
                                // (30 chat x 280 + 40 memories x 300 + 12 targets + 8 options). Larger -> 413 body_too_large.
                                // The model never sees the raw body; it gets the fitted brief (MAX_INPUT_CHARS).
-const MAX_TOKENS = 400;        // output cap on the model call
-const TIMEOUT_MS = 8000;       // provider timeout; the reservation is kept on timeout
 const LOCK_MS = 20000;         // sequential only: one call in flight; a stuck lock expires after this
 const TOKEN_RX = /^[A-Za-z0-9_-]{16,128}$/;
 
 import { handleReply } from './turn.js';
+import { callModel } from './providers.js';
 import { normalizeRequest } from './contract.js';
 import { fitMessages, dryReply } from './prompt.js';
 
@@ -74,31 +72,22 @@ export default {
     }
     try {
       // dry run feeds the fixed reply through the same extraction + validation as a real one
-      const raw = dry ? JSON.stringify(dryReply(nreq)) : await callModel(env, messages);
+      const call = dry ? { raw: JSON.stringify(dryReply(nreq)), provider: 'dryrun', model: null, attempts: [] } : await callModel(env, messages);
+      const raw = call.raw, src = { provider: call.provider, model: call.model, attempts: call.attempts };
       const h = handleReply(raw, nreq);
       // well-formed but useless/inconsistent for this phase: an explicit fallback signal, never a fake turn
-      if (!h.ok && h.unavailable) return json(200, { unavailable: true, reason: h.reason, omitted, via: h.via, dryrun: dry, mode: r.mode, used: r.used, cap: BUDGET_CAP });
+      if (!h.ok && h.unavailable) return json(200, { unavailable: true, reason: h.reason, omitted, via: h.via, ...src, dryrun: dry, mode: r.mode, used: r.used, cap: BUDGET_CAP });
       // rejection: reason code + shape facts only; the model's text is never returned or stored
-      if (!h.ok) return json(502, { error: 'bad_model_output', reason: h.reason, shape: h.shape, omitted, via: h.via, mode: r.mode, used: r.used, cap: BUDGET_CAP });
-      return json(200, Object.assign({}, h.turn, { grounding: h.grounding, omitted, via: h.via, dryrun: dry, mode: r.mode, used: r.used, cap: BUDGET_CAP }));
+      if (!h.ok) return json(502, { error: 'bad_model_output', reason: h.reason, shape: h.shape, omitted, via: h.via, ...src, mode: r.mode, used: r.used, cap: BUDGET_CAP });
+      return json(200, Object.assign({}, h.turn, { grounding: h.grounding, omitted, via: h.via, ...src, dryrun: dry, mode: r.mode, used: r.used, cap: BUDGET_CAP }));
     } catch (e) {
       const to = e && e.message === 'timeout';
-      return json(to ? 504 : 502, { error: to ? 'timeout' : 'provider_error', mode: r.mode, used: r.used, cap: BUDGET_CAP });
+      return json(to ? 504 : 502, { error: to ? 'timeout' : 'provider_error', attempts: (e && e.attempts) || [], mode: r.mode, used: r.used, cap: BUDGET_CAP });
     } finally {
       await budget.fetch('https://do/unlock', { method: 'POST' }); // releases the in-flight lock only; the count stays
     }
   }
 };
-
-async function callModel(env, messages) {
-  const run = env.AI.run(MODEL, {
-    messages,
-    max_tokens: MAX_TOKENS
-  });
-  const out = await Promise.race([run, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), TIMEOUT_MS))]);
-  // normally { response: string }; anything else is handed on as-is and classified by handleReply
-  return out && typeof out === 'object' && 'response' in out ? out.response : out;
-}
 
 // Call budget: separate counters budget:dryrun and budget:real, cap BUDGET_CAP each. Reservation is one storage
 // transaction (read, check, increment + lock). There is no operation that lowers or resets a counter.
