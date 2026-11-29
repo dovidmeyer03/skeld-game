@@ -1086,8 +1086,8 @@ function MG_seq(){const N=5;let seq=[],stage=1,phase='show',idx=0,t=0.9,lit=-1,i
  down(x,y){if(phase!=='input'||this.done)return;const P=panel(),Q=grids(P);for(let i=0;i<9;i++){const bx=Q.rx+(i%3)*(Q.g+3),by=Q.y+Math.floor(i/3)*(Q.g+3);if(x>=bx&&x<=bx+Q.g&&y>=by&&y<=by+Q.g){press=i;pressT=0.18;
    if(i===seq[input]){SFX.beep(380+i*55);input++;if(input>=stage){stage++;if(stage>N){mgFinish(this);}else{phase='show';idx=0;lit=-1;t=0.8;}}}
    else{SFX.bad();bad=0.7;stage=1;newSeq();phase='show';idx=0;lit=-1;t=1.1;}return;}}}};}
-function MG_scan(){let p=0;const lines=['ID: '+G.player.name.toUpperCase()+'-'+randi(100,999),'HEIGHT: 1.'+randi(10,30)+' m','MASS: '+randi(40,70)+' kg','O2 SAT: '+randi(95,99)+'%','PULSE: '+randi(60,90)+' bpm','STATUS: FIT FOR DUTY'];return{title:'Submit Scan',
- update(dt){if(!this.done){if(CFG.visualTasks&&!G.player.imp)G.player.vis='scan';p+=dt/9;if(p>=1){p=1;mgFinish(this);}}},
+function MG_scan(){let p=0;const lines=['ID: '+G.player.name.toUpperCase()+'-'+randi(100,999),'HEIGHT: 1.'+randi(10,30)+' m','MASS: '+randi(40,70)+' kg','O2 SAT: '+randi(95,99)+'%','PULSE: '+randi(60,90)+' bpm','STATUS: FIT FOR DUTY'];return{title:'Submit Scan',scan:true,
+ update(dt){if(!this.done){if(CFG.visualTasks&&!G.player.imp)G.player.vis=nearScan(G.player)?'scan':null;p+=dt/9;if(p>=1){p=1;mgFinish(this);}}},
  draw(c,P){metalBG(c,P,'#21323a');const cx=P.x+P.s*0.3,cy=P.y+P.s*0.66;
   c.fillStyle='#163a4a';c.beginPath();c.ellipse(cx,cy,P.s*0.2,P.s*0.06,0,0,TAU);c.fill();c.strokeStyle='#59e3ff';c.lineWidth=3;c.stroke();
   c.strokeStyle='#59e3ff';c.lineWidth=6;c.beginPath();c.ellipse(cx,cy,P.s*0.23,P.s*0.075,0,-Math.PI/2,-Math.PI/2+TAU*p);c.stroke();
@@ -1183,7 +1183,7 @@ function updateCore(dt){G.rt+=dt;
  const p=G.player;movePlayer(dt);
  for(const a of G.agents){memoryTick(a,dt);if(a.remote)remoteUpdate(a,dt);else if(!a.isPlayer)botUpdate(a,dt);if(G.mode!=='play')return;}
  updateSab(dt);if(G.mode!=='play')return;ghostRoundTick(dt);
- updateMG(dt);computeTargets();checkWin();
+ updateMG(dt);scanGuard();computeTargets();checkWin();
  const k=Math.min(1,dt*8);G.cam.x+=(p.x-G.cam.x)*k;G.cam.y+=(p.y-G.cam.y)*k;
 }
 
@@ -1270,7 +1270,13 @@ function drawWorld(){const c=ctx,Z=viewZ(),p=G.player,CAM=viewCam(),OV=overviewO
  if(OV)drawOverviewLabels(c,Z);
  if(G.sab&&G.mode==='play'){const a=0.12+0.12*Math.sin(G.rt*6);const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*0.35,W/2,H/2,Math.max(W,H)*0.7);g.addColorStop(0,'rgba(255,0,0,0)');g.addColorStop(1,`rgba(255,0,0,${a+0.15})`);c.fillStyle=g;c.fillRect(0,0,W,H);}
  if(G.flash>0){c.fillStyle=`rgba(255,40,40,${G.flash})`;c.fillRect(0,0,W,H);}}
-function visFx(c,a,x,y,front){if(a.vis!=='scan')return;c.save();c.translate(x,y);c.scale(SPR_K,SPR_K);c.translate(-x,-y);visFx0(c,a,x,y,front);c.restore();}
+function visFx(c,a,x,y,front){if(a.vis!=='scan'||!nearScan(a))return;c.save();c.translate(x,y);c.scale(SPR_K,SPR_K);c.translate(-x,-y);visFx0(c,a,x,y,front);c.restore();}
+/* Scan halo (vis='scan') is only valid while the agent really scans at the Med Lab station: a living crewmate in range,
+ and for the local player only while the scan minigame is open and unfinished. Host clears it every tick otherwise. */
+const SCAN_R=40;
+function nearScan(a){return dist(a.x,a.y,STN.scan.x,STN.scan.y)<SCAN_R;}
+function scanActive(a){if(!a.alive||a.imp||!nearScan(a))return false;if(a.isPlayer)return !!(G.mg&&G.mg.scan&&!G.mg.done);return true;}
+function scanGuard(){for(const a of G.agents)if(a.vis==='scan'&&!scanActive(a))a.vis=null;}
 function visFx0(c,a,x,y,front){const t=G.rt;
  if(!front){c.fillStyle='rgba(89,227,255,.35)';c.beginPath();c.ellipse(x,y,26,10,0,0,TAU);c.fill();c.strokeStyle='#8ff0ff';c.lineWidth=3;c.beginPath();c.ellipse(x,y,26,10,0,0,TAU);c.stroke();const g=c.createLinearGradient(0,y-70,0,y);g.addColorStop(0,'rgba(89,227,255,0)');g.addColorStop(1,'rgba(89,227,255,.35)');c.fillStyle=g;c.fillRect(x-22,y-70,44,70);return;}
  const sy=y-6-(0.5+0.5*Math.sin(t*4))*54;c.fillStyle='rgba(170,250,255,.8)';c.fillRect(x-20,sy-2,40,4);c.strokeStyle='rgba(143,240,255,.9)';c.lineWidth=2;c.beginPath();c.ellipse(x,sy,20,6,0,0,TAU);c.stroke();}
@@ -1641,7 +1647,7 @@ function applyPriv(d){if(!G.agents||!G.player)return;const p=G.player;p.imp=!!d.
  for(const a of G.agents){a.shieldT=(d.shields||[]).includes(a.id)?30:0;a.shieldBy=p.role==='guardian'&&a.shieldT?p.id:null;}G.deaths=(d.deaths||[]).map(x=>({victim:x[0],t:x[1]}));G.engCount=d.engCount||0;G.roleList=d.roleList||[];}
 function applySnap(sn){if(!G.agents||!G.player)return;const prev=G.mode;const p=G.player;
  if(G.mode!=='end')G.mode=sn.m;G.t=sn.t;
- (sn.a||[]).forEach((r,i)=>{const a=G.agents[i];if(!a)return;if(!Array.isArray(r)){if(!a.isPlayer)a.netHidden=true;return;}if(a.netHidden){a.netHidden=false;a.x=r[0];a.y=r[1];}const [x,y,f,mv,al,iv,vs]=r;a.tx=x;a.ty=y;a.alive=!!al;a.vis=vs?'scan':null;
+ (sn.a||[]).forEach((r,i)=>{const a=G.agents[i];if(!a)return;if(!Array.isArray(r)){if(!a.isPlayer)a.netHidden=true;return;}if(a.netHidden){a.netHidden=false;a.x=r[0];a.y=r[1];}const [x,y,f,mv,al,iv,vs]=r;a.tx=x;a.ty=y;a.alive=!!al;if(!a.isPlayer)a.vis=vs?'scan':null;/* own vis is local intent: adopting the host echo re-sent 'scan' after the scan closed (stuck halo) */
   if(a.isPlayer){if(a.netInit==null||prev!==sn.m||dist(a.x,a.y,x,y)>70||p.inVent!=null||G.mg){a.x=x;a.y=y;a.netInit=1;}else{a.x+=(x-a.x)*0.12;a.y+=(y-a.y)*0.12;}}
   else{a.face=f;a.moving=!!mv;a.inVent=iv?1:null;if(prev!==sn.m||dist(a.x,a.y,x,y)>160){a.x=x;a.y=y;}}});
  G.bodies=(sn.b||[]).map(b=>({id:b[0],x:b[1],y:b[2],col:G.agents[b[0]]?G.agents[b[0]].col:'#ccc',reported:!!b[3]}));
@@ -1668,7 +1674,7 @@ function clientUpdate(dt){G.rt+=dt;if(!G.agents||!G.player)return;const p=G.play
  if(G.deathFx){G.deathFx.t-=dt;if(G.deathFx.t<=0)G.deathFx=null;}
  const mv=movePlayer(dt);
  NET.inT+=dt;const key=mv.vx.toFixed(2)+','+mv.vy.toFixed(2);if(NET.inT>=0.08&&(key!==NET.inKey||NET.inT>=0.5)){NET.inT=0;NET.inKey=key;netSend({type:'input',data:{vx:+mv.vx.toFixed(2),vy:+mv.vy.toFixed(2)}});}
- const vis=p.vis||null;if(vis!==NET.lastVis){NET.lastVis=vis;act({a:'vis',v:vis});}
+ if(p.vis==='scan'&&!scanActive(p))p.vis=null;const vis=p.vis||null;if(vis!==NET.lastVis){NET.lastVis=vis;act({a:'vis',v:vis});}
  updateMG(dt);computeTargets();
  const k=Math.min(1,dt*8);G.cam.x+=(p.x-G.cam.x)*k;G.cam.y+=(p.y-G.cam.y)*k;}
 // ---------- menu / lobby screens (HTML inputs over the canvas) ----------
