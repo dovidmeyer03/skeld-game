@@ -156,5 +156,16 @@ for (const sc of SCENARIOS) {
   check('prompt', 'fitMessages spares chat lines that name the bot (compliment + question survive a full chat)', fit.ok && u.includes('Lime, nice outfit by the way.') && u.includes('Lime, why were you following me?') && (fit.omitted.chat || 0) > 0, fit.ok ? `chat dropped ${fit.omitted.chat}, size ${fit.size}` : fit.reason);
 }
 
+// (10) the request contract's 30-line cut spares older lines that speak to the bot (compliment/question at the start of a long meeting)
+{
+  const filler = [...Array(40)].map((_, k) => ({ speaker: ['Red', 'Blue', 'Cyan'][k % 3], text: `Line ${k}: tasks in Records, nothing odd.` }));
+  const chat = [{ speaker: 'Red', text: 'Lime, nice outfit by the way.' }, { speaker: 'Blue', text: 'Lime, why were you following me?' }, { speaker: 'Lime', text: 'Lime here, I was in Med Lab.' }].concat(filler);
+  const n = normalizeRequest({ botId: 'Lime', meeting: { phase: 'discussion', round: 2 }, memories: ['You are crew. You only know what you saw yourself.'], chat, targets: ['Red', 'Blue', 'Cyan'] });
+  const c = n.ok ? n.req.chat : [], txt = c.map(x => x.text);
+  check('request', '30-line chat cut keeps older lines naming the bot, in order, and counts the rest', n.ok && c.length === 30 && txt[0] === 'Lime, nice outfit by the way.' && txt[1] === 'Lime, why were you following me?' && !txt.includes('Lime here, I was in Med Lab.') && txt[29] === 'Line 39: tasks in Records, nothing odd.' && n.req.dropped.chat === chat.length - 30, n.ok ? `kept ${c.length}, dropped ${n.req.dropped.chat}` : n.reason);
+  const few = normalizeRequest({ botId: 'Lime', meeting: { phase: 'discussion', round: 2 }, memories: ['You are crew. You only know what you saw yourself.'], chat: filler.slice(0, 12), targets: ['Red', 'Blue', 'Cyan'] });
+  check('request', 'chat under 30 lines passes through unchanged', few.ok && few.req.chat.length === 12 && few.req.dropped.chat === 0);
+}
+
 console.log(`\n${total - fail}/${total} checks passed`);
 process.exit(fail ? 1 : 0);

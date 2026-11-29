@@ -13,6 +13,16 @@
 // Say budget for one bot line: the discussion prompt states it, the reply contract enforces it (turn.js LIMITS.say),
 // and the game client cuts AI say lines at the same length (AI_SAY_MAX in index.html). Chat display cap is 280.
 export const SAY_MAX = 240;
+// The newest `max` chat lines, except that up to max/3 older lines in which someone else speaks to the bot by name are
+// kept in their place (the same rule fitMessages applies later). A plain newest-30 cut dropped an early compliment or
+// question to the bot before fitMessages could spare it.
+export function keepChat(all, name, max) {
+  if (all.length <= max) return all;
+  const rx = new RegExp('\\b' + name.replace(/[-]/g, '\\-') + '\\b', 'i'), keep = new Set();
+  for (let i = all.length - 1, n = 0; i >= 0 && n < Math.floor(max / 3); i--) if (all[i].speaker !== name && rx.test(all[i].text)) { keep.add(i); n++; }
+  for (let i = all.length - 1; i >= 0 && keep.size < max; i--) keep.add(i);
+  return [...keep].sort((a, b) => a - b).map(i => all[i]);
+}
 const isPlain = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const NAME_RX = /^[A-Za-z][A-Za-z0-9 _-]{0,13}$/;
@@ -68,7 +78,7 @@ export function normalizeRequest(o) {
     if (typeof c === 'string') { const i = c.indexOf(':'); return i > 0 && i < 20 ? { speaker: c.slice(0, i).trim(), text: c.slice(i + 1).trim().slice(0, 280) } : { speaker: '?', text: c.slice(0, 280) }; }
     return null;
   }).filter(c => c && c.text);
-  const chat = chatAll.slice(-30); // older lines: counted in the brief's "older messages omitted" marker
+  const chat = keepChat(chatAll, name, 30); // older lines: counted in the brief's "older messages omitted" marker
   const dec = v2 ? (isPlain(o.decision) ? o.decision : null) : (isPlain(o.ext) ? o.ext : null);
   let options = dec && Array.isArray(dec.options) ? dec.options.filter(x => typeof x === 'string' && x.length <= 40).slice(0, 8) : [];
   if (options.length && phase !== 'play') return { ok: false, reason: 'bad_request:options_outside_play' };
