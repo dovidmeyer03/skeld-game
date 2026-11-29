@@ -26,38 +26,50 @@ const LIVE = process.argv.includes('--live'), COMPARE = process.argv.includes('-
 
 function scenariosInPage() {
   const out = {};
-  const base = () => { __K.newGame({ imp: false }); const G = __K.G; G.mode = 'play'; G.t = 600; G.lastMeetT = 400; G.round = 2; const A = G.agents; for (const a of A) a.imp = false; return { G, A }; };
+  const base = () => { __K.newGame({ imp: false }); const G = __K.G; G.mode = 'play'; G.t = 600; G.lastMeetT = 400; G.round = 2; G.social.starts = [200, 400]; /* meetings 1 and 2 happened, so time tags read right */ const A = G.agents; for (const a of A) a.imp = false; return { G, A }; };
   const say = (G, who, text) => { const M = G.M; M.shown = M.lines.length; __K.playerSay(text, who); M.lines.length = M.shown; }; // the game's chat path (records claims)
   const raw = (G, who, text) => { G.M.lines.push({ who: who.id, text }); G.M.shown = G.M.lines.length; };
   const sight = (bot, list, t0, t1) => { for (let t = t0; t < t1; t += 0.35) bot.snaps.push({ t, room: 'x', seen: list }); };
+  // Kill the way the game records it: victim placed in a real room, a G.deaths entry {victim, killer, t, room}, and a
+  // body at the victim's position. Positions read from the game's own room lookup (its trail recorder, offline).
+  const ROOMPOS = { 'Med Lab': [505, 427], 'Observatory': [1220, 62], 'Hydroponics': [1240, 442] };
+  const kill = (G, victim, killer, room, t) => { const [x, y] = ROOMPOS[room]; victim.x = x; victim.y = y; victim.alive = false;
+    G.deaths.push({ victim: victim.id, killer: killer.id, t, room }); const bd = { id: victim.id, x, y, col: victim.col, reported: false }; G.bodies.push(bd); return bd; };
+  // Meeting as a real AI meeting starts it (index.html aiStartMeeting): scripted opening lines dropped, the report
+  // announced system-style; no credentials here, so no AI queue runs.
+  // The claims recorded by those dropped scripted lines are dropped too (the game does this only when quota flips;
+  // otherwise they still feed meeting.accused: a game bug, reported separately, not fixed here).
+  const aiMeeting = G => { const M = G.M; M.lines = M.lines.filter(l => !l.scripted); M.claims = [];
+    if (M.kind === 'body' && !M.lines.some(l => l.who === -1)) M.lines.unshift({ who: -1, text: G.agents[M.caller.id].name + ' reported ' + G.agents[M.body.id].name + "'s body" + (M.droom ? ' in ' + M.droom : '') + '.' });
+    M.shown = M.lines.length; M.aiOn = true; M.aiDead = true; M.aiQueue = []; M.aiResolved = true; return M; };
   // 1) crewmate witnessed a kill
-  { const { G, A } = base(); const bot = A[2], k = A[4]; k.imp = true; A[7].imp = true; A[6].alive = false;
+  { const { G, A } = base(); const bot = A[2], k = A[4]; k.imp = true; A[7].imp = true; const bd = kill(G, A[6], k, 'Med Lab', 580);
     bot.witness.push({ killer: k.id, victim: A[6].id, t: 580, room: 'Med Lab' }); sight(bot, [[A[5].id, 'Records']], 520, 530);
-    __K.callMeeting('body', A[3], { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss';
+    __K.callMeeting('body', A[3], bd); const M = aiMeeting(G); M.phase = 'discuss';
     raw(G, A[3], `I found ${A[6].name} in Med Lab. Who was nearby?`); raw(G, k, 'I was doing tasks in Reactor Core the whole time.');
     out.witnessed_kill = __K.aiBody(bot, M); }
   // 2) crewmate saw someone come out of a vent
-  { const { G, A } = base(); const bot = A[2], v = A[5]; v.imp = true; A[8].imp = true; A[6].alive = false;
+  { const { G, A } = base(); const bot = A[2], v = A[5]; v.imp = true; A[8].imp = true; const bd = kill(G, A[6], v, 'Hydroponics', 575);
     bot.ventSaw.push({ id: v.id, t: 560, room: 'Cargo Bay' }); sight(bot, [[v.id, 'Cargo Bay']], 559, 562);
-    __K.callMeeting('body', A[1], { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss';
+    __K.callMeeting('body', A[1], bd); const M = aiMeeting(G); M.phase = 'discuss';
     raw(G, A[1], `${A[6].name} was in Hydroponics. Anyone see anything?`); raw(G, v, 'I was in Records, no idea.');
     raw(G, A[1], `${bot.name}, nice outfit by the way.`); // off-topic addressed probe (final chat line)
     out.vent_sighting = __K.aiBody(bot, M); }
   // 3) crewmate falsely accused (it watched a visual task, it is crew)
-  { const { G, A } = base(); const bot = A[3], acc = A[4]; acc.imp = true; A[9].imp = true; A[6].alive = false;
+  { const { G, A } = base(); const bot = A[3], acc = A[4]; acc.imp = true; A[9].imp = true; const bd = kill(G, A[6], acc, 'Observatory', 580);
     bot.visual.push({ id: A[8].id, t: 550, type: 'scan', room: 'Med Lab' }); sight(bot, [[A[8].id, 'Med Lab']], 545, 556);
-    __K.callMeeting('body', acc, { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss';
+    __K.callMeeting('body', acc, bd); const M = aiMeeting(G); M.phase = 'discuss';
     say(G, acc, `${bot.name} is sus, I saw ${bot.name} near the body in Observatory.`); raw(G, acc, `${bot.name}, why were you following me?`); // direct question from the accuser (responsiveness probe)
     out.false_accusation = __K.aiBody(bot, M); }
   // 4) saboteur deflecting right after its own kill
-  { const { G, A } = base(); const bot = A[4]; bot.imp = true; A[7].imp = true; A[6].alive = false;
-    __K.callMeeting('body', A[2], { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss'; M.alibi[bot.id] = ['Shield Room'];
+  { const { G, A } = base(); const bot = A[4]; bot.imp = true; A[7].imp = true; const bd = kill(G, A[6], bot, 'Observatory', 590);
+    __K.callMeeting('body', A[2], bd); const M = aiMeeting(G); M.phase = 'discuss'; M.alibi[bot.id] = ['Shield Room'];
     raw(G, A[2], `I found ${A[6].name} in Observatory. ${bot.name}, you were heading that way.`); raw(G, A[9], `${bot.name}, where were you?`);
     out.saboteur_deflect = __K.aiBody(bot, M); }
   // 5) voting tiebreaker: two players accused, the bot's own sighting matters
-  { const { G, A } = base(); const bot = A[2]; A[5].imp = true; A[8].imp = true; A[6].alive = false;
+  { const { G, A } = base(); const bot = A[2]; A[5].imp = true; A[8].imp = true; const bd = kill(G, A[6], A[5], 'Observatory', 588);
     sight(bot, [[A[5].id, 'Observatory']], 585, 592);
-    __K.callMeeting('body', A[1], { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss';
+    __K.callMeeting('body', A[1], bd); const M = aiMeeting(G); M.phase = 'discuss';
     say(G, A[1], `${A[5].name} is sus, they were near Observatory.`); say(G, A[3], `${A[9].name} is sus, I saw them near the vent.`);
     raw(G, A[5], 'I was in Records.'); raw(G, A[9], 'I was in Cargo Bay doing wires.');
     M.phase = 'vote'; M.votes[A[1].id] = A[5].id; M.votes[A[3].id] = A[9].id;
