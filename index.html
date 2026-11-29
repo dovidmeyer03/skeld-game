@@ -755,9 +755,19 @@ function ventWitness(k,v){v.open=0.5;if(G.player&&(k.isPlayer||canSee(G.player,{
 function startSab(type){if(G.sab)return;for(const a of G.agents)a.padHold=-1;const pts=SABPTS[type].map((p,i)=>{const s=snap(p.x,p.bottom?p.y-16:p.y+18);return{x:p.x,y:p.y,sx:s.x,sy:s.y,label:p.label,fixed:false,idx:i,bottom:p.bottom};});
  G.sab={type,t:45,pts,code:String(randi(10000,99999)),playerHold:-1,assignT:rand(1.5,3),reassT:0,holdT:0};G.alarmT=1.0;SND.play('sabStart');
  for(const a of G.agents){a.sabJob=null;a.sabWork=0;}}
-function assignSab(){const S=G.sab;for(const fp of S.pts){if(fp.fixed)continue;let have=G.agents.filter(a=>a.alive&&!a.imp&&!a.human&&a.sabJob===fp.idx).length;
- const free=G.agents.filter(a=>a.alive&&!a.imp&&!a.human&&a.sabJob==null&&!a.reportBody).sort((p,q)=>dist(p.x,p.y,fp.sx,fp.sy)-dist(q.x,q.y,fp.sx,fp.sy));
- while(have<2&&free.length){const a=free.shift();a.sabJob=fp.idx;a.path=[];a.goalTag='';have++;}}}
+/* Crisis duty. Each unfixed point is filled to one helper before any point gets a second (humans holding a meltdown
+ scanner count as cover), and a point left uncovered takes a bot from a point that has two. Previously both of the
+ last two crew bots went to the nearest scanner and the other never got anyone, so the meltdown could not be fixed. */
+function sabCover(S,fp){let n=G.agents.filter(a=>a.alive&&!a.imp&&!a.human&&a.sabJob===fp.idx).length;
+ if(S.type==='melt'){if(S.playerHold===fp.idx)n++;for(const a of G.agents)if(a.remote&&a.alive&&a.padHold===fp.idx)n++;}return n;}
+function assignSab(){const S=G.sab,open=S.pts.filter(fp=>!fp.fixed);if(!open.length)return;
+ const free=G.agents.filter(a=>a.alive&&!a.imp&&!a.human&&a.sabJob==null&&!a.reportBody);
+ for(let guard=0;guard<20&&free.length;guard++){const cov=open.map(fp=>sabCover(S,fp)),m=Math.min(...cov);if(m>=2)break;
+  const cand=open.filter((fp,i)=>cov[i]===m);let best=null,bd=1e9;for(const fp of cand)for(const a of free){const d=dist(a.x,a.y,fp.sx,fp.sy);if(d<bd){bd=d;best=[a,fp];}}
+  const [a,fp]=best;a.sabJob=fp.idx;a.path=[];a.goalTag='';free.splice(free.indexOf(a),1);}
+ for(const fp of open){if(sabCover(S,fp)>0)continue;const donor=open.find(q=>q!==fp&&sabCover(S,q)>=2);if(!donor)continue;
+  const bots=G.agents.filter(a=>a.alive&&!a.imp&&!a.human&&a.sabJob===donor.idx).sort((p,q)=>dist(p.x,p.y,fp.sx,fp.sy)-dist(q.x,q.y,fp.sx,fp.sy));
+  if(bots.length){const a=bots[0];a.sabJob=fp.idx;a.path=[];a.goalTag='';}}}
 function updateSab(dt){const S=G.sab;if(!S)return;S.t-=dt;G.alarmT-=dt;if(G.alarmT<=0){G.alarmT=1.6;SFX.alarm();}
  S.assignT-=dt;if(S.assignT<=0){S.assignT=2;assignSab();}
  if(S.type==='melt'){const held=S.pts.map(fp=>S.playerHold===fp.idx||G.agents.some(a=>a.remote&&a.alive&&a.padHold===fp.idx&&dist(a.x,a.y,fp.x,fp.y)<70)||G.agents.some(a=>a.alive&&!a.imp&&!a.human&&a.sabJob===fp.idx&&dist(a.x,a.y,fp.sx,fp.sy)<20));S.held=held;if(held[0]&&held[1]){S.holdT+=dt;if(S.holdT>0.6){S.pts.forEach(p=>p.fixed=true);}}else S.holdT=0;}
