@@ -1186,7 +1186,7 @@ function drawMG(){const mg=G.mg;if(!mg)return;const c=ctx,P=panel();c.fillStyle=
 // ================= WIN / END =================
 function checkWin(){if(G.mode==='end'||G.mode==='meeting')return;const ai=G.agents.filter(a=>a.alive&&a.imp).length,ac=G.agents.filter(a=>a.alive&&!a.imp).length;
  if(ai===0)return endGame(true,'Every Saboteur was ejected.');if(G.tasksTotal>0&&G.tasksDone>=G.tasksTotal)return endGame(true,'The crew finished every task.');if(ai>=ac)return endGame(false,'The Saboteurs outnumber the crew.');}
-function endGame(win,why){if(G.mode==='end')return;closeMG();resetJoy();G.mode='end';G.end={win,why,t:0,pwin:win!==G.player.imp};G.sab=null;MUSIC.duck(false);SND.play(G.end.pwin?'win':'lose');}
+function endGame(win,why){if(G.mode==='end')return;closeMG();resetJoy();G.mode='end';if(NET.role==='host')setTimeout(hostNoteEnd,0);G.end={win,why,t:0,pwin:win!==G.player.imp};G.sab=null;MUSIC.duck(false);SND.play(G.end.pwin?'win':'lose');}
 
 // ================= UPDATE =================
 function update(dt){aiTick(dt);MUSIC.apply();if((G.menuOpen||KG.open)&&!NET.role&&(G.mode==='play'||G.mode==='meeting')){G.rt+=dt;return;}loungeHostTick(dt);if(G.mode==='lobby'){loungeUpdate(dt);netTick(dt);return;}if(isClient()){clientUpdate(dt);netTick(dt);return;}if(G.mode==='mpmenu'||G.mode==='lobby'||G.mode==='closed'||G.mode==='settings'){G.rt+=dt;netTick(dt);return;}updateCore(dt);netTick(dt);}
@@ -1581,7 +1581,7 @@ function drawEnd(){const c=ctx,E=G.end,L=LAND();c.fillStyle='rgba(0,0,0,.85)';c.
  const imps=G.agents.filter(a=>a.imp).map(a=>a.isPlayer?a.name+' (you)':a.name).join(' and ');const iy=L?H*0.64:H*0.6;txt(c,'The Saboteurs were '+imps+'.',W/2,iy,14,'#ffb3b3','center',true);txt(c,`Tasks: ${G.tasksDone}/${G.tasksTotal} · Time: ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}`,W/2,iy+22,12,'#cfd8f5','center');
  if(E.t>1){const b={x:W/2-110,y:L?H*0.78:H*0.72,w:220,h:L?50:56};
   if(isClient()){txt(c,'Waiting for the host to return to the lobby…',W/2,b.y+b.h/2,14,'#cfd8f5','center',true);}
-  else{const mp=isHost();rr(c,b.x,b.y,b.w,b.h,14);c.fillStyle='#3a6fd8';c.fill();txt(c,mp?'BACK TO LOBBY':'PLAY AGAIN',W/2,b.y+b.h/2,20,'#fff','center',true);addHit(b.x,b.y,b.w,b.h,()=>{SFX.ok();if(mp)hostToLobby();else enterLounge({solo:true});});}}}
+  else{const mp=NET.role==='host';rr(c,b.x,b.y,b.w,b.h,14);c.fillStyle='#3a6fd8';c.fill();txt(c,mp?'BACK TO LOBBY':'PLAY AGAIN',W/2,b.y+b.h/2,20,'#fff','center',true);addHit(b.x,b.y,b.w,b.h,()=>{SFX.ok();if(mp)hostToLobby();else enterLounge({solo:true});});}}}
 
 // ================= MULTIPLAYER (host-authoritative over the relay) =================
 const RELAY_WS='wss://skeld-game-relay.dovidmeyer03.workers.dev/room/';
@@ -1606,7 +1606,7 @@ function openSocket(){let ws;try{ws=new WebSocket(RELAY_WS+encodeURIComponent(NE
  ws.onmessage=e=>{NET.lastRx=Date.now();let m;try{m=JSON.parse(e.data);}catch(_){return;}try{onNet(m);}catch(err){console.error(err);}};
  ws.onclose=()=>{if(NET.ws!==ws)return;NET.ws=null;if(NET.closing)return;
   if(NET.role==='host'&&NET.hostToken&&NET.retries<3){NET.retries++;NET.status='Reconnecting…';const role=NET.role;setTimeout(()=>{if(NET.role===role&&!NET.closing)openSocket();},700*NET.retries);NET.ws=null;NET.role=role;return;}
-  if(NET.role==='player'&&NET.retries<3){NET.retries++;NET.status='Reconnecting…';NET.myId=null;const code=NET.code;setTimeout(()=>{if(NET.role==='player'&&!NET.closing&&NET.code===code)openSocket();},800*NET.retries);return;}
+  if(NET.role==='player'&&NET.retries<3){NET.retries++;NET.status='Reconnecting…';NET.myId=null;if(G.agents&&G.mode!=='lobby')NET.dropped=true;const code=NET.code;setTimeout(()=>{if(NET.role==='player'&&!NET.closing&&NET.code===code)openSocket();},800*NET.retries);return;}
   showClosed(NET.role==='host'?'Lost the connection to the relay.':'Disconnected from the room.');};
  ws.onerror=()=>{NET.err='Connection error.';};}
 function netClose(){try{CFG=clampCfg(JSON.parse(localStorage.getItem('kestrel_cfg')||'{}'));}catch(_){CFG=clampCfg({});}NET.closing=true;const ws=NET.ws;NET.ws=null;if(ws){try{ws.close();}catch(_){}}NET.role=null;NET.inGame=false;NET.hostToken=null;NET.myId=null;NET.players=[];}
@@ -1614,8 +1614,8 @@ function showClosed(msg){netClose();closeMG();resetJoy();G={mode:'closed',rt:G.r
 const NET_ERR={invalid_message:'The relay rejected a message.',invalid_json:'The relay could not read a message.',send_hello_first:'Handshake problem; please rejoin.',host_already_connected:'That room code already has a host. Pick another code.',unsupported_host_message:'Unsupported host message.',unsupported_player_message:'Unsupported player message.',rate_limited:'Sending too fast; slowing down.',server_error:'Relay server error.'};
 function onNet(m){switch(m.type){
  case 'welcome':NET.myId=m.clientId;{const h={type:'hello',role:NET.role,name:NET.name};if(NET.role==='host'&&NET.hostToken)h.hostToken=NET.hostToken;rawSend(h);}break;
- case 'joined':NET.myId=m.clientId;if(m.hostToken)NET.hostToken=m.hostToken;NET.players=Array.isArray(m.players)?m.players:[];NET.status='';NET.retries=0;if(LG.me&&G.mode==='lobby'){const idx=Math.max(0,NET.players.findIndex(q=>q.clientId===NET.myId));loungeSeat(LG.me,idx);}if(NET.role==='player'){LG.pendingT=1.5;LG.pendingCol=LG.me?LG.me.colIdx:null;act({a:'cos',c:LG.me?LG.me.colIdx:0,h:LG.me?LG.me.hat:'none',p:LG.me?LG.me.pants:'none',s:LG.me?(LG.me.shirt||'none'):'none'});act({a:'hello',proto:PROTO});NET.hostProto=null;NET.helloAt=Date.now();}if(!m.isHost&&NET.role==='host'){showClosed('Could not become host of this room.');}break;
- case 'player_joined':NET.players=Array.isArray(m.players)?m.players:NET.players;if(NET.role==='host'&&m.player)sendTo(m.player.clientId,{k:'cfg',cfg:CFG,proto:PROTO,min:PROTO_MIN_PEER});if(isHost()&&NET.inGame&&m.player)sendTo(m.player.clientId,{k:'busy'});break;
+ case 'joined':NET.myId=m.clientId;if(m.hostToken)NET.hostToken=m.hostToken;NET.players=Array.isArray(m.players)?m.players:[];NET.status='';NET.retries=0;if(LG.me&&G.mode==='lobby'){const idx=Math.max(0,NET.players.findIndex(q=>q.clientId===NET.myId));loungeSeat(LG.me,idx);}if(NET.role==='player'){LG.pendingT=1.5;LG.pendingCol=LG.me?LG.me.colIdx:null;act({a:'cos',c:LG.me?LG.me.colIdx:0,h:LG.me?LG.me.hat:'none',p:LG.me?LG.me.pants:'none',s:LG.me?(LG.me.shirt||'none'):'none'});act({a:'hello',proto:PROTO});NET.hostProto=null;NET.helloAt=Date.now();}if(!m.isHost&&NET.role==='host'){showClosed('Could not become host of this room.');}else if(NET.role==='host'&&!NET.inGame&&G.mode==='lobby')netSend({type:'event',data:{k:'lobby'}});/* a lobby return sent while the host socket was down */break;
+ case 'player_joined':NET.players=Array.isArray(m.players)?m.players:NET.players;if(NET.role==='host'&&m.player)sendTo(m.player.clientId,{k:'cfg',cfg:CFG,proto:PROTO,min:PROTO_MIN_PEER});if(isHost()&&NET.inGame&&m.player)sendTo(m.player.clientId,{k:'busy',ph:G.mode==='end'?'end':'play'});break;
  case 'player_left':NET.players=Array.isArray(m.players)?m.players:NET.players;if(LG.others&&m.clientId)delete LG.others[m.clientId];if(isHost()&&NET.inGame)seatLeft(m.clientId);break;
  case 'room_closed':showClosed(m.reason==='host_left'?'Host left, room closed.':'The room was closed.');break;
  case 'error':NET.err=NET_ERR[m.error]||('Relay error: '+m.error);if(m.error==='host_already_connected'){if(NET.role==='host'&&NET.hostToken&&NET.retries<3){NET.retries++;NET.status='Reconnecting…';const role=NET.role;setTimeout(()=>{if(NET.role===role&&!NET.closing)openSocket();},2000*NET.retries);}else showClosed(NET.err);}break;
@@ -1711,13 +1711,13 @@ function clientRecv(m){const d=(m.data&&typeof m.data==='object')?m.data:{};
   case 'shieldfx':if(G.agents){G.fx.push({type:'shield',x:d.x,y:d.y-24,t:0.7});SFX.bad();}break;
   case 'toast':if(G.agents)G.toast={t:2.5,text:String(d.text||'').slice(0,80)};break;
   case 'lobby':closeMG();G={mode:'lobby',rt:G.rt||0};loungeReturn();break;
-  case 'busy':G={mode:'lobby',rt:G.rt||0,busy:1};if(!LG.me)loungeReturn();break;
+  case 'busy':G={mode:'lobby',rt:G.rt||0,busy:1,busyPh:d.ph==='end'?'end':'play'};if(!LG.me)loungeReturn();break;
   case 'full':G={mode:'lobby',rt:G.rt||0,full:1};if(!LG.me)loungeReturn();break;}}
 function clientNoteHost(d){NET.hostProto=protoOf(d.proto);const min=protoOf(d.min);if(PROTO<min){showClosed('Your copy of the game is out of date for this room. Please refresh the page, then rejoin.');return;}if(NET.hostProto<PROTO_MIN_PEER)showClosed('The host is running an older version of the game that this one cannot play with. Ask the host to refresh the page.');}
 /* the host is on an older build when it never answers the hello (or starts without a version) */
 function sendResync(){G.toast={t:2.5,text:'Task list is re-syncing. Try again in a moment.'};}
 function hostIsOld(){if(NET.hostProto==null&&NET.helloAt&&Date.now()-NET.helloAt>4000)NET.hostProto=1;return isClient()&&NET.hostProto!=null&&NET.hostProto<PROTO;}
-function clientStart(d){if(d.cfg){CFG=clampCfg(d.cfg);}if(d.proto!=null)clientNoteHost(d);else NET.hostProto=1;if(G.mode==='closed')return;applyCfg();const ag=Array.isArray(d.agents)?d.agents:[];if(!ag.some(r=>r[3]===NET.myId)){G={mode:'lobby',rt:G.rt||0,full:1};return;}closeMG();resetJoy();
+function clientStart(d){NET.dropped=false;if(d.cfg){CFG=clampCfg(d.cfg);}if(d.proto!=null)clientNoteHost(d);else NET.hostProto=1;if(G.mode==='closed')return;applyCfg();const ag=Array.isArray(d.agents)?d.agents:[];if(!ag.some(r=>r[3]===NET.myId)){G={mode:'lobby',rt:G.rt||0,full:1};return;}closeMG();resetJoy();
  G={mode:'reveal',rt:G.rt||0,revealT:0,t:0,agents:[],bodies:[],deaths:[],killCD:1e9,pKillCD:KILL_CD,pAbCD:10,sabCD:999,sab:null,M:null,buttonUsed:false,buttonCD:15,mg:null,fx:[],cam:{x:BELL.x,y:BELL.y},flash:0,deathFx:null,lastMeetT:0,tasksDone:0,tasksTotal:1,mapOpen:false,tasksOpen:true,alarmT:0,toast:null,end:null,shots:[],abT:null,killT:null,voteT:{},ptrack:null,sabMenu:false,engCount:0,roleList:[],playerImp:false};
  COSMAP={};for(const r of ag){if(/^#[0-9a-f]{6}$/i.test(r[2]))COSMAP[r[2]]={hat:HAT_IDS.includes(r[4])?r[4]:'none',pants:PANT_IDS.includes(r[5])?r[5]:'none',shirt:shirtOk(r[6])};}
  for(const r of ag){if(!Array.isArray(r))continue;const [id,name,col,cid]=r;if(!Number.isInteger(id)||id<0||id>=10)continue;G.agents[id]={id,name:String(name).slice(0,14),col:/^#[0-9a-f]{6}$/i.test(col)?col:'#cccccc',x:BELL.x,y:BELL.y,tx:BELL.x,ty:BELL.y,face:1,walk:Math.random()*6,moving:false,alive:true,imp:false,isPlayer:cid===NET.myId,remote:cid||null,human:!!cid,inVent:null,vis:null,lunge:0,shieldT:0,role:null,tasks:[],trail:[],snaps:[],witness:[],visual:[],ventSaw:[],claimEng:false,ventT:0};}
@@ -1797,13 +1797,17 @@ function drawLobby(){const c=ctx,L=LAND();stars(G.rt);const host=NET.role==='hos
  list.forEach((q,i)=>{const x=x0+(i%cols)*(bw+8),yy=y+Math.floor(i/cols)*42;rr(c,x,yy,bw,34,8);c.fillStyle=q.clientId===NET.myId?'#2a3b6a':'#1b2544';c.fill();drawHead(c,x+18,yy+18,0.7,PAL[i%10][1]);txt(c,cleanName(q.name)+(q.isHost?'  ★ host':'')+(q.clientId===NET.myId?' (you)':''),x+36,yy+17,13,'#fff','left',true);});
  const rows=Math.ceil(Math.max(1,list.length)/cols);y+=rows*42+6;const humans=Math.min(10,list.length);
  if(NET.myId)txt(c,humans+' human'+(humans===1?'':'s')+' · '+(CFG.fillBots===false?'no bots fill empty seats':Math.max(0,(CFG.players||10)-humans)+' bots will fill the other seats')+(list.length>(CFG.players||10)?' · room over '+(CFG.players||10)+': extra players watch the lobby':''),W/2,y+6,12,'#8f9bb8','center',true);
- if(G.busy)txt(c,'A round is in progress. You will join the next one.',W/2,y+28,13,'#ffd84a','center',true);
+ if(G.busy)txt(c,busyText(),W/2,y+28,13,'#ffd84a','center',true);
  if(G.full)txt(c,'This round is full. Wait for the next one.',W/2,y+28,13,'#ffd84a','center',true);
  if(NET.err)txt(c,NET.err,W/2,y+48,12,'#ff8a8a','center',true);
  const by=H-SA.b-58;bigBtn(c,x0,by,120,44,'LEAVE','#7a2f3a',true,()=>{netClose();G={mode:'title',rt:G.rt};});
  bigBtn(c,x0+132,by,150,44,host?'⚙ SETTINGS':'VIEW SETTINGS','#3b4566',!!NET.myId,()=>{SND.play('ui');openSettings('lobby',!host);});
  if(host)bigBtn(c,x0+cw-200,by,200,44,'START GAME','#2f8a5a',!!NET.myId&&!!NET.ws,()=>{SFX.ok();hostStart();});
  else txt(c,NET.myId?'Waiting for the host to start…':'',x0+cw-110,by+22,14,'#cfd8f5','center',true);}
+/* Lobby status for a player who is not in the running round. The host re-sends it when the round ends, so a reconnected
+ player never sees 'in progress' for a round that is over; a dropped player is told a bot kept their seat. */
+function busyText(){if(G.busyPh==='end')return 'The round has ended. Waiting for the host to return to the lobby.';return NET.dropped?'You were disconnected; a bot finished your seat. You will join the next round.':'A round is in progress. You will join the next one.';}
+function hostNoteEnd(){if(!isHost())return;const seated=new Set(G.agents.filter(a=>a.remote).map(a=>a.remote));for(const q of NET.players)if(!q.isHost&&q.clientId!==NET.myId&&!seated.has(q.clientId))sendTo(q.clientId,{k:'busy',ph:'end'});}
 function drawClosed(){const c=ctx;stars(G.rt);txt(c,G.closedMsg||'Room closed.',W/2,H*0.4,20,'#fff','center',true,4);bigBtn(c,W/2-120,H*0.55,240,50,'BACK TO TITLE','#3a6fd8',true,()=>{G={mode:'title',rt:G.rt};});}
 
 // ================= AI BOTS =================
@@ -2149,7 +2153,7 @@ function drawLounge(){const c=ctx,L=LAND(),m=LG.me;if(!m){enterLounge({solo:!NET
  {const leave=()=>{SND.play('ui');if(NET.role)netClose();LG.active=false;G={mode:'title',rt:G.rt};},keys=()=>{SND.play('ui');openKeys();},sett=()=>{SND.play('ui');openSettings('lobby',isClient());};
   if(L){const by=sbY+(solo||host?48:(NET.myId?40:8)),bw=(pw-6)/2;bigBtn(c,px,by,bw,34,'LEAVE','#7a2f3a',true,leave);bigBtn(c,px+bw+6,by,bw,34,'⌨ KEYS','#3b4566',true,keys);bigBtn(c,px,by+42,pw,34,isClient()?'⚙ VIEW SETTINGS':'⚙ SETTINGS','#3b4566',true,sett);}
   else{bigBtn(c,SA.l+8,SA.t+8,110,34,'LEAVE','#7a2f3a',true,leave);bigBtn(c,SA.l+8,SA.t+48,110,34,'⌨ KEYS','#3b4566',true,keys);bigBtn(c,SA.l+8,SA.t+88,110,34,isClient()?'⚙ VIEW':'⚙ SETTINGS','#3b4566',true,sett);}}
- const msg=G.busy?'A round is in progress. You will join the next one.':G.full?'This round is full. Wait for the next one.':NET.err||'';if(msg){const f=fitText(c,msg,vpW-12,12,'800 ');txt(c,f.str,vpX+vpW/2,vpY+16,f.fs,'#ffd84a','center',true,3);}
+ const msg=G.busy?busyText():G.full?'This round is full. Wait for the next one.':NET.err||'';if(msg){const f=fitText(c,msg,vpW-12,12,'800 ');txt(c,f.str,vpX+vpW/2,vpY+16,f.fs,'#ffd84a','center',true,3);}
  if(LG.toast)txt(c,LG.toast.text,W/2-(L?hudR/2:0),H*0.2,14,'#ffe066','center',true,3);
  // USE button (lights near a station) + label
  const r=L?clamp(H*0.13,40,52):clamp(W*0.13,42,54),ux=W-SA.r-r-14,uy=H-SA.b-r-20;const nr=LG.near;
