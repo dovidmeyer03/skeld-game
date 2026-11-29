@@ -493,6 +493,7 @@ cv.addEventListener('pointerdown',e=>{e.preventDefault();PTRS.add(e.pointerId);e
 cv.addEventListener('pointermove',e=>{e.preventDefault();onMove(e.clientX,e.clientY,e.pointerId);},{passive:false});
 cv.addEventListener('pointerup',e=>{e.preventDefault();PTRS.delete(e.pointerId);onUp(e.clientX,e.clientY,e.pointerId);},{passive:false});
 cv.addEventListener('pointercancel',e=>{PTRS.delete(e.pointerId);onUp(e.clientX,e.clientY,e.pointerId);});
+addEventListener('pointerup',e=>{if(e.target!==cv){PTRS.delete(e.pointerId);endStale(e.pointerId);}});/* released over an HTML element */
 cv.addEventListener('lostpointercapture',e=>{if(e.pointerId===JOY.id||e.pointerId===JOY.hold){resetJoy();JOY.hold=null;}});
 ['touchstart','touchmove','touchend','gesturestart','dblclick','contextmenu'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target&&e.target.closest&&e.target.closest('#chatbox,#mpbox'))return;if(e.cancelable)e.preventDefault();},{passive:false}));
 addEventListener('blur',()=>{resetJoy();JOY.hold=null;PTRS.clear();for(const k in KEYS)KEYS[k]=false;releasePad();});
@@ -548,7 +549,11 @@ addEventListener('wheel',e=>{const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode==
  if(G.mode==='settings'){SET_SCROLL=Math.max(0,SET_SCROLL+dy);e.preventDefault();return;}
  if(G.mode==='meeting'&&G.M&&G.M.chatOpen){const M=G.M;M.scroll=clamp((M.scroll||0)-dy,0,M.maxScroll||0);e.preventDefault();}else if(G.mode==='play'&&G.gcOpen){G.gcScr=Math.max(0,(G.gcScr||0)-dy);e.preventDefault();}},{passive:false});
 addEventListener('keyup',e=>{KEYS[e.key.toLowerCase()]=false;});
-function onDown(x,y,id){
+/* A mouse always reports pointerId 1 (a finger gets a fresh id per touch). A press whose release never reached the canvas
+ (released outside the window, or over an HTML field) left drag state keyed to id 1 that then matched every later mouse
+ event, e.g. a stuck settings/guide drag swallowing all mouse moves. A new press with the same id ends any such state. */
+function endStale(id){if(KG.drag&&KG.drag.id===id)KG.drag=null;if(SET_DRAG&&SET_DRAG.id===id)SET_DRAG=null;if(MDRAG&&MDRAG.id===id)MDRAG=null;if(JOY.id===id)resetJoy();if(JOY.hold===id)JOY.hold=null;}
+function onDown(x,y,id){endStale(id);
  const h=hitTest(x,y);
  if(KG.open){const L0=KG.list;if(!h||h.list){if(L0&&x>L0.x&&x<L0.x+L0.w&&y>L0.y&&y<L0.y+L0.h)KG.drag={id,y,s:KG.scroll,moved:false,h};else if(h)h.fn(x,y);}else h.fn(x,y);return;}
  if(!h&&G.mode==='settings'&&G.setRect&&y>G.setRect.y&&y<G.setRect.y+G.setRect.h){SET_DRAG={id,y,s:SET_SCROLL};return;}
