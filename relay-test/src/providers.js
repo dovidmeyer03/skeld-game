@@ -22,6 +22,7 @@ export const GROQ_MODEL = 'llama-3.3-70b-versatile';
 export const CF_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fp8-fast'];
 export const MODEL_OVERRIDES = { '70b': '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '8b': '@cf/meta/llama-3.1-8b-instruct-fp8-fast' };
 
+const byteLen = s => new TextEncoder().encode(String(s)).length;
 function withTimeout(p, ms) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(t)); }
 
 // numbers only, from whatever usage object the provider returned (Workers AI and Groq both use *_tokens names)
@@ -32,8 +33,9 @@ function usageOf(u) {
   return Object.keys(o).length ? o : null;
 }
 
-// Returns { raw, provider, model, attempts, usage }. attempts: {provider, model, outcome, ms} per try (no secrets,
-// no text). Throws (with .attempts) only when every step failed; message 'timeout' if the last failure was one.
+// Returns { raw, provider, model, attempts, usage }. attempts: {provider, model, outcome, ms, usage?, outBytes?} per try
+// (no secrets, no text): usage = token counts the provider returned for that attempt; outBytes = size of a successful
+// reply when no usage came back (billing estimates need both). Throws (with .attempts) only when every step failed; message 'timeout' if the last failure was one.
 // opts: { started: ms timestamp the request arrived (default now), override: '8b' | '70b' | undefined }
 export async function callModel(env, messages, opts) {
   const started = (opts && opts.started) || Date.now();
@@ -57,7 +59,7 @@ export async function callModel(env, messages, opts) {
           const j = await r.json().catch(() => null);
           const c = j && j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : null;
           if (typeof c === 'string' && c.trim()) {
-            attempts.push({ provider: 'groq', model: GROQ_MODEL, outcome: 'ok', ms: Date.now() - t0 });
+            attempts.push({ provider: 'groq', model: GROQ_MODEL, outcome: 'ok', ms: Date.now() - t0, usage: usageOf(j.usage), outBytes: byteLen(c) });
             return { raw: c, provider: 'groq', model: GROQ_MODEL, attempts, usage: usageOf(j.usage) };
           }
           attempts.push({ provider: 'groq', model: GROQ_MODEL, outcome: 'empty', ms: Date.now() - t0 });
@@ -73,8 +75,8 @@ export async function callModel(env, messages, opts) {
       const out = await withTimeout(env.AI.run(model, { messages, max_tokens: MAX_TOKENS }), left());
       // normally { response: string | object, usage? }; anything else is handed on as-is and classified by handleReply
       const raw = out && typeof out === 'object' && 'response' in out ? out.response : out;
-      if (raw == null || raw === '') { attempts.push({ provider: 'workers-ai', model, outcome: 'empty', ms: Date.now() - t0 }); continue; }
-      attempts.push({ provider: 'workers-ai', model, outcome: 'ok', ms: Date.now() - t0 });
+      if (raw == null || raw === '') { attempts.push({ provider: 'workers-ai', model, outcome: 'empty', ms: Date.now() - t0, usage: usageOf(out && out.usage) }); continue; }
+      attempts.push({ provider: 'workers-ai', model, outcome: 'ok', ms: Date.now() - t0, usage: usageOf(out && out.usage), outBytes: byteLen(typeof raw === 'string' ? raw : JSON.stringify(raw)) });
       return { raw, provider: 'workers-ai', model, attempts, usage: usageOf(out && out.usage) };
     } catch (e) { attempts.push({ provider: 'workers-ai', model, outcome: e && e.message === 'timeout' ? 'timeout' : 'error', ms: Date.now() - t0 }); }
   }
