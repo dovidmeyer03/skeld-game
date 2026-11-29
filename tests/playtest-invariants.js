@@ -94,6 +94,20 @@ async function botChecks(){console.log('Bots: crisis duty, votes, ghost chat (C 
  ok('meltdown fixed with 2 crew bots (player idle / on pad 0 / on pad 1)',r.melt.every(Boolean),JSON.stringify(r.melt));ok('crew bots vote the killer placed at the scene despite AI votes for an innocent',r.votes.every(Boolean),JSON.stringify(r.votes));
  ok('no evidence: AI vote is kept',r.noEvidence);ok('no duplicate ghost line in a meeting',r.dups===0,'dups '+r.dups);await p.context().close();}
 
+async function aiSayBudget(){console.log('AI say budget (cleanSay)');const p=await page(390,844);
+ const r=await p.evaluate(()=>{const K=window.__K,M=K.AI_SAY_MAX,w='Thanks Red, love the outfit too! I saw Blue leave Med Lab right before the body was found, then Cyan came out of Records. ';
+  const exact=w.repeat(4).slice(0,M).trim(),long=w.repeat(5),cut=K.cleanSay(long),ctl=K.cleanSay('a\u0007b\n\n c  ');
+  return {M,exact:K.cleanSay(exact)===exact,cutLen:cut.length,cutEll:cut.endsWith('…'),cutWord:!/\S…$/.test(cut)||long.startsWith(cut.slice(0,-1)+' '),opening:cut.startsWith('Thanks Red, love the outfit too!'),ctl,c121:K.cleanSay('x'.repeat(121)).length};});
+ ok('AI_SAY_MAX is 240 (relay SAY_MAX)',r.M===240,'AI_SAY_MAX='+r.M);
+ ok('a say of exactly 240 chars passes through untouched',r.exact);
+ ok('longer says are cut at a word boundary within 240 chars, with an ellipsis',r.cutLen<=240&&r.cutLen>200&&r.cutEll&&r.cutWord,JSON.stringify(r));
+ ok('the opening answer to the addressee survives the cut',r.opening);
+ ok('sanitizing unchanged (control chars and runs of spaces collapse)',r.ctl==='a b c',JSON.stringify(r.ctl));
+ ok('a 121-char say is no longer cut (old cap was 120)',r.c121===121);
+ const src=HTML.toString(),calls=[...src.matchAll(/\bcleanSay\(/g)].length,body=(src.match(/function cleanSay\(t\)\{[^\n]*/)||[''])[0];
+ ok('cleanSay: one definition + one call site, no 120/118 literals left in it',calls===2&&!/\b(120|118|60)\b/.test(body)&&/AI_SAY_MAX/.test(body),'cleanSay( occurrences '+calls);
+ await p.context().close();}
+
 async function deathNotice(){console.log('Own death notice (B)');const p=await page(390,844);
  await p.evaluate(()=>{__K.newGame({imp:false});G.mode='play';G.t=20;const k=G.agents.find(a=>a.imp);doKill(k,G.player,[]);callMeeting('body',G.agents.find(a=>a.alive&&!a.imp),G.bodies[0]);});
  ok('meeting right after the kill keeps the death notice',await p.evaluate(()=>!!G.deathNote));await p.context().close();}
@@ -120,5 +134,5 @@ async function mpChecks(){console.log('Multiplayer (#10 #11 #13, ghost snapshots
 
 (async()=>{const srv=http.createServer((q,r)=>{if(q.url.split('?')[0]==='/index.html'){r.writeHead(200,{'content-type':'text/html'});r.end(HTML);}else{r.writeHead(404);r.end();}});await new Promise(res=>srv.listen(0,'127.0.0.1',res));PORT=srv.address().port;
  browser=await chromium.launch();
- try{for(const t of [hudLayout,meetingLayout,worldChecks,botChecks,deathNotice,mpChecks])await t();}finally{await browser.close();srv.close();}
+ try{for(const t of [hudLayout,meetingLayout,worldChecks,botChecks,aiSayBudget,deathNotice,mpChecks])await t();}finally{await browser.close();srv.close();}
  console.log(`\n${passes} passed, ${fails} failed`);process.exit(fails?1:0);})();
