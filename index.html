@@ -1450,18 +1450,32 @@ function drawChat(M,x,y,w,h){const c=ctx;c.save();rr(c,x,y,w,h,10);c.fillStyle='
   const a=G.agents[l.who];const mine=a.isPlayer,gh=!!l.ghost;rr(c,x+44,yy,w-54,it.h,8);c.fillStyle=gh?'rgba(120,132,160,.22)':mine?'#d7f5d9':'#fff';c.fill();if(gh)c.setLineDash([4,3]);c.strokeStyle=gh?'#8f9ab0':'#b8c2d2';c.lineWidth=1;c.stroke();c.setLineDash([]);
   if(gh)c.globalAlpha=0.6;circ(c,x+24,yy+18,15);c.fillStyle=a.col;c.fill();c.strokeStyle='#121318';c.lineWidth=2;c.stroke();drawHead(c,x+24,yy+20,0.85,a.col,gh||!a.alive);c.globalAlpha=1;
   txt(c,a.name+(mine?' (you)':'')+(gh?'  · ghost':''),x+52,yy+11,12,gh?'#6b7388':shade(a.col,-0.3),'left',true);it.ls.forEach((s,k)=>txt(c,s,x+52,yy+28+k*17,13,gh?'#5d6478':'#1d2230','left'));}
+ if(total+16>h){const g=c.createLinearGradient(0,y,0,y+16);g.addColorStop(0,'rgba(232,237,245,1)');g.addColorStop(1,'rgba(232,237,245,0)');c.fillStyle=g;c.fillRect(x,y,w,16);}/* older lines scroll out under a fade, not under a hard edge */
  c.restore();if(M.scroll>0)txt(c,'▼ newer',x+w-40,y+h-12,11,'#667','center',true);}
 function tablet(){const x=SA.l+6,y=SA.t+6,w=W-SA.l-SA.r-12,h=H-SA.t-SA.b-12;return{x,y,w,h};}
 function fitText(c,str,maxW,size,weight){let fs=size;c.font=(weight||'800 ')+fs+'px system-ui,sans-serif';while(fs>9&&c.measureText(str).width>maxW){fs-=1;c.font=(weight||'800 ')+fs+'px system-ui,sans-serif';}if(c.measureText(str).width<=maxW)return{str,fs};let t=str;while(t.length>1&&c.measureText(t+'…').width>maxW)t=t.slice(0,-1);return{str:t+'…',fs};}
-function meetingLayout(T){const LS=LAND(),p=G.player;
- // header: three separate boxes (vote counter | title | timer + chat button) - in portrait the title gets its own row
- const pad=10,chatB={w:44,h:30},timerW=Math.min(150,T.w*0.34),countW=Math.min(120,T.w*0.28);
- const row1y=T.y+pad;const chat={x:T.x+T.w-pad-chatB.w,y:row1y,w:chatB.w,h:chatB.h};const timer={x:chat.x-6-timerW,y:row1y,w:timerW,h:30};const menuB={x:T.x+pad,y:row1y,w:34,h:30};const count={x:T.x+pad+40,y:row1y,w:countW,h:30};
+function meetCountParts(M,nAlive,nVoted){const ai=G.aiStatus==='ai'?'AI':G.aiStatus==='mixed'?'AI degraded':G.aiStatus==='fallback'?'AI unavailable':G.aiStatus==='quota'?'Automatic responses':'';return[M.phase==='discuss'?'Alive: '+nAlive:'Votes: '+nVoted+'/'+nAlive,ai];}
+function meetCountText(M,nAlive,nVoted){const q=meetCountParts(M,nAlive,nVoted);return q[0]+(q[1]?' · '+q[1]:'');}
+/* the counter shows its full text: one line when it fits at 12px, else main count and AI status on two lines */
+function meetCountLines(c,M,nAlive,nVoted,w){const q=meetCountParts(M,nAlive,nVoted),one=meetCountText(M,nAlive,nVoted);c.font='800 12px system-ui,sans-serif';if(c.measureText(one).width<=w||!q[1])return{lines:[one],fs:12};
+ let fs=11;for(;fs>8;fs--){c.font='800 '+fs+'px system-ui,sans-serif';if(c.measureText(q[0]).width<=w&&c.measureText(q[1]).width<=w)break;}return{lines:q,fs};}
+/* Meeting tablet layout. The counter box is as wide as its full text needs (up to the timer), so "Alive: 6 · AI degraded"
+ is never cut; with chat open the roster and the chat panel split the space instead of overlapping (side by side in
+ landscape, roster rows compacted above the chat in portrait), so every tile and its vote ✓/✕ stays reachable. */
+function meetingLayout(T){const LS=LAND(),p=G.player,M=G.M,c=ctx;
+ const pad=10,chatB={w:44,h:30},timerW=Math.min(150,T.w*0.34);
+ const row1y=T.y+pad;const chat={x:T.x+T.w-pad-chatB.w,y:row1y,w:chatB.w,h:chatB.h};const timer={x:chat.x-6-timerW,y:row1y,w:timerW,h:30};const menuB={x:T.x+pad,y:row1y,w:34,h:30};
+ let cw0=Math.min(120,T.w*0.28);if(M){const A=G.agents;c.font='800 12px system-ui,sans-serif';cw0=Math.max(cw0,Math.ceil(c.measureText(meetCountText(M,A.filter(a=>a.alive).length,Object.keys(M.votes).length)).width)+16);}
+ const count={x:T.x+pad+40,y:row1y,w:Math.min(cw0,timer.x-6-(T.x+pad+40)),h:30};
  let title,headH;const midW=timer.x-6-(count.x+count.w+6);
  if(LS&&midW>=170){title={x:count.x+count.w+6,y:row1y,w:midW,h:30};headH=30+pad;}else{title={x:T.x+pad,y:row1y+36,w:T.w-2*pad,h:26};headH=36+26+pad;}
- const footH=G.M&&G.M.phase==='vote'&&p.alive?50:32;
- const grid={x:T.x+pad,y:T.y+headH+6,w:T.w-2*pad,h:T.h-headH-6-footH-6};const foot={x:T.x+pad,y:T.y+T.h-footH-4,w:T.w-2*pad,h:footH};
- return{LS,menu:menuB,count,title,timer,chat,grid,foot};}
+ const footH=M&&M.phase==='vote'&&p.alive?50:32;
+ const body={x:T.x+pad,y:T.y+headH+6,w:T.w-2*pad,h:T.h-headH-6-footH-6};let grid=body,chatP=null;const gap=8;
+ if(M&&M.chatOpen){const n=G.agents.length;
+  if(LS){const gw=Math.max(Math.min(body.w*0.42,body.w-320-gap),Math.min(220,body.w*0.5));grid={x:body.x,y:body.y,w:gw,h:body.h};chatP={x:body.x+gw+gap,y:body.y,w:body.w-gw-gap,h:body.h};}
+  else{const rows=Math.ceil(n/2),chh=clamp((body.h*0.45-(rows-1)*6)/rows,26,44),gh=rows*chh+(rows-1)*6;grid={x:body.x,y:body.y,w:body.w,h:gh};chatP={x:body.x,y:body.y+gh+gap,w:body.w,h:body.h-gh-gap};}}
+ const foot={x:T.x+pad,y:T.y+T.h-footH-4,w:T.w-2*pad,h:footH};
+ return{LS,menu:menuB,count,title,timer,chat,grid,chatP,foot};}
 function drawMeeting(){const c=ctx,M=G.M;c.fillStyle='rgba(4,6,14,.82)';c.fillRect(0,0,W,H);
  if(M.phase==='intro')return drawMeetingIntro(M);if(M.phase==='eject')return drawEject(M);
  const T=tablet();rr(c,T.x,T.y,T.w,T.h,16);c.fillStyle='#1b2544';c.fill();c.strokeStyle='#5a6a9c';c.lineWidth=3;c.stroke();
@@ -1470,7 +1484,7 @@ function drawMeeting(){const c=ctx,M=G.M;c.fillStyle='rgba(4,6,14,.82)';c.fillRe
  const ph=M.phase==='discuss'?'DISCUSSION':M.phase==='vote'?'VOTING':'RESULTS';const tl=M.phase==='discuss'?M.dtimer:M.phase==='vote'?M.timer:Math.max(0,RES_MIN-M.t);
  rr(c,Lo.timer.x,Lo.timer.y,Lo.timer.w,Lo.timer.h,7);c.fillStyle='#121a33';c.fill();{const f=fitText(c,ph+' '+Math.max(0,Math.ceil(tl))+'s',Lo.timer.w-10,13);txt(c,f.str,Lo.timer.x+Lo.timer.w/2,Lo.timer.y+15,f.fs,tl<=5&&M.phase!=='results'?'#ff8a7a':'#cfe0ff','center',true);}
  const nAlive=A.filter(a=>a.alive).length,nVoted=Object.keys(M.votes).length;
- rr(c,Lo.count.x,Lo.count.y,Lo.count.w,Lo.count.h,7);c.fillStyle='#121a33';c.fill();{const ai=G.aiStatus==='ai'?' · AI':G.aiStatus==='mixed'?' · AI degraded':G.aiStatus==='fallback'?' · AI unavailable':G.aiStatus==='quota'?' · Automatic responses':'';const f=fitText(c,(M.phase==='discuss'?'Alive: '+nAlive:'Votes: '+nVoted+'/'+nAlive)+ai,Lo.count.w-10,12);txt(c,f.str,Lo.count.x+Lo.count.w/2,Lo.count.y+15,f.fs,G.aiStatus==='fallback'?'#ffcf8a':G.aiStatus==='mixed'?'#ffe6a0':'#cfe0ff','center',true);}
+ rr(c,Lo.count.x,Lo.count.y,Lo.count.w,Lo.count.h,7);c.fillStyle='#121a33';c.fill();{const f=meetCountLines(c,M,nAlive,nVoted,Lo.count.w-10);M.countFit=f;f.lines.forEach((ln,i)=>txt(c,ln,Lo.count.x+Lo.count.w/2,Lo.count.y+15+(f.lines.length>1?(i?7:-7):0),f.fs,G.aiStatus==='fallback'?'#ffcf8a':G.aiStatus==='mixed'?'#ffe6a0':'#cfe0ff','center',true));}
  {const tt=M.phase==='results'?'VOTING RESULTS':M.phase==='vote'?'WHO IS THE SABOTEUR?':(M.kind==='body'?'BODY REPORTED BY ':'MEETING CALLED BY ')+M.caller.name.toUpperCase();const f=fitText(c,tt,Lo.title.w,LAND()?16:15);txt(c,f.str,Lo.title.x+Lo.title.w/2,Lo.title.y+Lo.title.h/2,f.fs,'#fff','center',true,3);}
  // AI indicator (small, inside the counter row's right edge would overlap: draw under the timer instead)
  {const mb=Lo.menu;menuIcon(c,mb.x+mb.w/2,mb.y+mb.h/2,mb.w,mb.h);}
@@ -1481,7 +1495,7 @@ function drawMeeting(){const c=ctx,M=G.M;c.fillStyle='rgba(4,6,14,.82)';c.fillRe
  addHit(Lo.chat.x-4,Lo.chat.y-4,Lo.chat.w+8,Lo.chat.h+8,()=>{M.chatOpen=!M.chatOpen;M.seen=chatVis(M).length;SND.play('ui');});
  if(M.chatOpen)M.seen=chatVis(M).length;
  // roster: every player, all phases
- const G2=Lo.grid,cols=Lo.LS?(G2.w>700?4:3):2,rows=Math.ceil(A.length/cols),gap=6,cw=(G2.w-(cols-1)*gap)/cols,chh=Math.max(22,Math.min(58,(G2.h-(rows-1)*gap)/rows));
+ const G2=Lo.grid,cols=Lo.LS?(G2.w>700?4:G2.w>460?3:2):2,rows=Math.ceil(A.length/cols),gap=6,cw=(G2.w-(cols-1)*gap)/cols,chh=Math.max(22,Math.min(58,(G2.h-(rows-1)*gap)/rows));
  const order=A.slice().sort((a,b)=>(b.alive-a.alive)||a.id-b.id);const canVote=M.phase==='vote'&&p.alive&&M.votes[p.id]===undefined;
  order.forEach((a,i)=>{const x=G2.x+(i%cols)*(cw+gap),y=G2.y+Math.floor(i/cols)*(chh+gap);rr(c,x,y,cw,chh,8);c.fillStyle=!a.alive?'#3b404c':(M.sel===a.id?'#fff6c8':'#d9e1ee');c.fill();c.strokeStyle=M.caller===a&&M.kind==='body'?'#ff6a5a':'#0d1222';c.lineWidth=2;c.stroke();
   const hs=Math.min(1,chh/44);drawHead(c,x+6+12*hs,y+chh/2+1,hs,a.col,!a.alive);
@@ -1505,7 +1519,7 @@ function drawMeeting(){const c=ctx,M=G.M;c.fillStyle='rgba(4,6,14,.82)';c.fillRe
   }
  if(M.phase==='results'){const sk=resultVoters(M,'skip');txt(c,'SKIPPED:',F.x+4,F.y+F.h/2,13,'#fff','left',true);sk.forEach((v,j)=>{circ(c,F.x+84+j*15,F.y+F.h/2,6);c.fillStyle=v<0?'#9aa3b5':A[v].col;c.fill();c.strokeStyle='#111';c.lineWidth=1.3;c.stroke();});}
  // chat overlay panel (roster stays visible beside/above it)
- if(M.chatOpen){const full=Lo.LS?{x:G2.x+G2.w*0.42,y:G2.y,w:G2.w*0.58,h:G2.h}:{x:G2.x,y:G2.y+G2.h*0.38,w:G2.w,h:G2.h*0.62};const canType=(p.alive||!!NET.role)&&M.phase!=='results';const r={x:full.x,y:full.y,w:full.w,h:full.h-(canType?48:0)};c.fillStyle='rgba(0,0,0,.35)';rr(c,full.x-3,full.y-3,full.w+6,full.h+6,12);c.fill();M.chatRect=r;drawChat(M,r.x,r.y,r.w,r.h);if(canType){CHAT_POS={x:full.x,y:full.y+full.h-42,w:full.w};}addHit(full.x,full.y,full.w,full.h,()=>{});UI.hits.pop();}
+ if(M.chatOpen&&Lo.chatP){const full=Lo.chatP;const canType=(p.alive||!!NET.role)&&M.phase!=='results';const r={x:full.x,y:full.y,w:full.w,h:full.h-(canType?48:0)};c.fillStyle='rgba(0,0,0,.35)';rr(c,full.x-3,full.y-3,full.w+6,full.h+6,12);c.fill();M.chatRect=r;drawChat(M,r.x,r.y,r.w,r.h);if(canType){CHAT_POS={x:full.x,y:full.y+full.h-42,w:full.w};}addHit(full.x,full.y,full.w,full.h,()=>{});UI.hits.pop();}
  else M.chatRect=null;}
 function resultVoters(M,target){if(M.res&&M.res.tv)return M.res.tv.filter(q=>q[0]===target).map(q=>q[1]);const out=[];for(const k in M.votes)if(M.votes[k]===target)out.push(CFG.anonVotes?-1:+k);return out;}
 function drawPicker(){}
