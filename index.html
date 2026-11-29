@@ -948,7 +948,7 @@ const GB_ISKILLER=['Yes! Vote out {A}!','Come on, {A} is the one.'];
 const GB_UNSURE=["{A}? I really can't tell from here.",'I hope they get it right this time.','Being a ghost is quiet. Anyone else watching?'];
 const GB_REPLY=['Agreed.','Same here.','Nothing we can do now but watch.','I hope they figure it out.'];
 function ghostKnows(b){const d=G.deaths.find(x=>x.victim===b.id&&x.killer!=null);return d&&G.agents[d.killer]?{K:G.agents[d.killer].name,R:d.room||'the hallway'}:null;}
-function ghostSay(M,b,text){M.lines.splice(M.shown,0,{who:b.id,text,ghost:true});M.shown+=1;M.gbN=(M.gbN||0)+1;if(G.player&&!G.player.alive&&!M.chatOpen)SND.play('chat');}
+function ghostSay(M,b,text){/* per-meeting dedup: a ghost line (e.g. a picked stock reply) is never posted twice in one meeting */const k=String(text).trim().toLowerCase();M.gbSaid=M.gbSaid||{};if(M.gbSaid[k])return;M.gbSaid[k]=1;M.lines.splice(M.shown,0,{who:b.id,text,ghost:true});M.shown+=1;M.gbN=(M.gbN||0)+1;if(G.player&&!G.player.alive&&!M.chatOpen)SND.play('chat');}
 function ghostBotLine(M,b){const kn=ghostKnows(b),ej=((G.social&&G.social.ejected)||[]).find(e=>e.id===b.id);M.gbIntro=M.gbIntro||{};
  if(!M.gbIntro[b.id]){M.gbIntro[b.id]=1;if(kn)return fmt(pick(GB_KILLED),kn);if(ej)return pick(b.imp?GB_EJ_IMP:GB_EJ_CREW);}
  const an=topAccused(M),A=an&&G.agents.find(a=>a.name===an&&a.alive);if(A&&kn){return fmt(pick(A.name===kn.K?GB_ISKILLER:GB_NOTKILLER),{A:A.name,K:kn.K});}
