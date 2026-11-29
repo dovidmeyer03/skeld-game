@@ -998,11 +998,14 @@ function abilityState(){const p=G.player,r=p.role;if(!r)return null;if(r==='guar
  if(r==='monitor')return{label:cd>0?'VITALS '+Math.ceil(cd):'VITALS',on:cd<=0};
  if(r==='guardian')return{label:cd>0?'GUARD '+Math.ceil(cd):'GUARD',on:cd<=0&&!!G.abT};return null;}
 function doAbility(){const p=G.player,r=p.role;if(!r||G.mg)return;const st=abilityState();if(!st||!st.on)return;resetJoy();
- if(isClient()){if(r==='engineer'){if(p.inVent!=null)act({a:'exitvent'});else{const v=nearVent(p);if(v)act({a:'vent',id:v.id});}}else if(r==='monitor'){act({a:'ability'});openMG(MG_vitals());}else if(G.abT){act({a:'ability',id:G.abT.id});if(r==='tracker'){G.ptrack=G.abT.id;G.ptrackT=CFG.trkDur;}if(r==='guardian')G.pAbCD=CFG.guaCD;}return;}
+ if(isClient()){if(r==='engineer'){if(p.inVent!=null)act({a:'exitvent'});else{const v=nearVent(p);if(v)act({a:'vent',id:v.id});}}else if(r==='monitor'){act({a:'ability'});openMG(MG_vitals());}else if(G.abT){act({a:'ability',id:G.abT.id});if(r==='tracker'){G.ptrack=G.abT.id;G.ptrackT=CFG.trkDur;}if(r==='guardian'){G.pAbCD=CFG.guaCD;guardFeedback(G.abT,true);}}return;}
  if(r==='engineer'){if(p.inVent!=null)exitVentP();else enterVentP(nearVent(p));return;}
  if(r==='tracker'){G.ptrack=G.abT.id;G.ptrackT=CFG.trkDur;SND.play('taskStep');G.toast={t:2.5,text:'Tracking '+G.abT.name+' for '+CFG.trkDur+'s. Open the map.'};return;}
  if(r==='monitor'){openMG(MG_vitals());return;}
- if(r==='guardian'){G.abT.shieldT=CFG.guaDur;G.abT.shieldBy=p.id;G.pAbCD=CFG.guaCD;SND.play('taskDone');G.toast={t:2.5,text:G.abT.name+' is shielded for '+CFG.guaDur+'s'};}}
+ if(r==='guardian'){G.abT.shieldT=CFG.guaDur;G.abT.shieldBy=p.id;G.pAbCD=CFG.guaCD;guardFeedback(G.abT,false);}}
+/* Guardian cast feedback for the caster: toast, a burst ring at the target, and the target's shield ring right away
+ (a client shows it optimistically; the host's priv refresh then keeps or clears it). */
+function guardFeedback(t,remote){if(remote){t.shieldT=CFG.guaDur;t.shieldBy=G.player.id;}SND.play('taskDone');G.toast={t:2.5,text:t.name+' is shielded for '+CFG.guaDur+'s'};G.fx.push({type:'shieldon',x:t.x,y:t.y-15,t:0.8});}
 function doKill_P(){const p=G.player,v=G.killT;if(!p.imp||!p.alive||!v||G.pKillCD>0||G.mg||p.inVent!=null)return;resetJoy();if(isClient()){act({a:'kill',id:v.id});G.pKillCD=KILL_CD;return;}doKill(p,v,witnessesOf(p,v));SFX.kill();G.flash=0.25;}
 function ventMove(to){const p=G.player;if(p.inVent==null)return;if(isClient()){act({a:'ventmove',to});return;}const v=VENTS[to];v.open=0.4;p.inVent=to;p.x=v.x;p.y=v.y;SFX.beep(180);}
 function doSab(type){if(G.sab||G.sabCD>0||!G.player.imp)return;if(isClient()){G.sabMenu=false;act({a:'sab',t:type});return;}G.sabMenu=false;startSab(type);}
@@ -1287,7 +1290,8 @@ function drawWorld(){const c=ctx,Z=viewZ(),p=G.player,CAM=viewCam(),OV=overviewO
  if(!p.alive)for(const a of G.agents){if(a.isPlayer||a.alive||G.bodies.some(bd=>bd.id===a.id&&false))continue;if(dist(p.x,p.y,a.x,a.y)>pVis()+40)continue;list.push({y:a.y,d:()=>{drawSpacer(c,a.x,a.y,a.col,a.face,a.walk,a.moving,0.45,true,null,SPR_K);nameTag(c,a,a.x,a.y);}});}
  if(p.inVent==null)list.push({y:p.y,d:()=>{let x=p.x,y=p.y;if(p.lunge>0){p.lunge-=1/60;const t=1-Math.max(0,p.lunge)/0.22;x=p.lx+(p.x-p.lx)*t;y=p.ly+(p.y-p.ly)*t;}visFx(c,p,x,y,0);drawSpacer(c,x,y,p.col,p.face,p.walk,p.moving,p.alive?1:0.5,!p.alive,null,SPR_K);visFx(c,p,x,y,1);nameTag(c,p,x,y);}});
  G._lbl=[];G._nt=[];list.sort((a,b)=>a.y-b.y);for(const o of list)o.d();flushNames(c);
- for(const f of G.fx){if(f.type==='shield'){c.strokeStyle=`rgba(217,168,255,${f.t*1.4})`;c.lineWidth=5;circ(c,f.x,f.y,24+(0.7-f.t)*50);c.stroke();}
+ for(const f of G.fx){if(f.type==='shieldon'){c.strokeStyle=`rgba(217,168,255,${Math.min(1,f.t*1.6)})`;c.lineWidth=4;circ(c,f.x,f.y,17+(0.8-f.t)*40);c.stroke();c.fillStyle=`rgba(217,168,255,${f.t*0.35})`;circ(c,f.x,f.y,17);c.fill();}
+  if(f.type==='shield'){c.strokeStyle=`rgba(217,168,255,${f.t*1.4})`;c.lineWidth=5;circ(c,f.x,f.y,24+(0.7-f.t)*50);c.stroke();}
   if(f.type==='slash'){c.strokeStyle=`rgba(255,255,255,${f.t*2})`;c.lineWidth=5;c.beginPath();c.moveTo(f.x-13,f.y-10);c.lineTo(f.x+13,f.y+10);c.stroke();circ(c,f.x,f.y,17*(1-f.t));c.stroke();}}
  c.restore();
  // fog of vision
