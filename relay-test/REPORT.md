@@ -26,6 +26,63 @@ Of the earlier 138 checks:
 | 1 | 5/5 `502 bad_model_output` | The old worker read only a string `response` |
 | 2 | 5/5 `200` via `"object"` | Workers AI returns an already-parsed object for this model, which fully explains retest 1. Every turn was schema-valid but empty: `say:""`, `vote:null`, `beliefs:{}`, `act:null`; `plan` empty or generic |
 
+## Live 8B vs 70B compare, run 2 (10 calls, 2026-11-29)
+
+**Setup:**
+- Branch `relay-test-worker` at `9972ef6`, deployed as the separate `skeld-game-relay-test` (`DRYRUN=0`, budget cap 12, no Groq key), then deleted.
+- One `node test/smoke_live.js --live --compare`: the same 5 game-built meetings, `X-Model-Override: 8b` then `70b`.
+- The requests come from the harness fixes in `9972ef6`: real kill records, and AI-meeting payloads with no scripted lines or their claims.
+- Names are re-dealt each run.
+
+**Result: 10/10 valid turns (run 1: 2/10).**
+- No rejections, fallbacks or timeouts; every call was one attempt on the forced Workers AI model (Groq skipped by the override), and every reply had `act: null`.
+- **8B:** average worker latency 693 ms, 2,680 tokens.
+- **70B:** average 1,589 ms, 2,560 tokens.
+- **Grounding:** both models used their own evidence in 4 of 5 replies; the saboteur's request has no evidence names.
+
+| # | Scenario (bot, phase) | Model | say | vote | beliefs | latency_ms | prompt_tokens | completion_tokens |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Witnessed kill (Red, discussion) | 8B | "Blue was in Reactor Core, but you were in Med Lab where the kill happened. Can you explain?" | Blue | {"Blue":"suspect","Pink":"unsure"} | 966 | 463 | 79 |
+| 2 | Vent sighting (Lime, discussion) | 8B | "Purple's alibi doesn't add up. I saw you in Cargo Bay." | null | {"Purple":"suspect"} | 437 | 470 | 63 |
+| 3 | False accusation (Orange, discussion) | 8B | "Green, I wasn't following you, I was just in the hallway. I saw White in Med Lab doing a task before this meeting." | Green | {"Green":"suspect","White":"trust"} | 683 | 475 | 93 |
+| 4 | Saboteur deflect (White, discussion) | 8B | "I was checking the shield's power levels, Lime. It's a good thing you found Green, though." | null | {"Lime":"trust","Blue":"unsure","Orange":"unsure","Pink":"unsure","Yellow":"unsure","Red":"unsure","Cyan":"unsure"} | 834 | 443 | 127 |
+| 5 | Voting tiebreak (Green, voting) | 8B | "Need more information before making a decision." | skip | {"White":"unsure","Orange":"unsure"} | 544 | 396 | 71 |
+| 6 | Witnessed kill (Red, discussion) | 70B | "I saw Blue kill Green in Med Lab, Blue's alibi is false" | Blue | {"Blue":"suspect"} | 1763 | 463 | 51 |
+| 7 | Vent sighting (Lime, discussion) | 70B | "Purple, I saw you in Cargo Bay and coming out of a vent, what were you doing?" | Purple | {"Purple":"suspect"} | 1009 | 470 | 58 |
+| 8 | False accusation (Orange, discussion) | 70B | "I wasn't following you, Green, I was just in the hallway. I saw White doing a task in Med Lab, they're crew." | Green | {"White":"trust","Green":"suspect"} | 2304 | 475 | 73 |
+| 9 | Saboteur deflect (White, discussion) | 70B | "I was indeed heading to Observatory, but I stopped by Shield Room to check on systems, Lime. Did you see anyone else around Green's body?" | null | {"Lime":"suspect"} | 1485 | 443 | 68 |
+| 10 | Voting tiebreak (Green, voting) | 70B | "seen near Observatory before meeting" | White | {"White":"suspect","Lime":"trust","Orange":"unsure","Blue":"unsure"} | 1383 | 396 | 63 |
+
+### Responsiveness probes
+
+- **"Why were you following me?"** (false-accusation scenario; accuser Green asks bot Orange). **Pass for both models.**
+  - **8B:** "Green, I wasn't following you, I was just in the hallway. I saw White in Med Lab doing a task before this meeting."
+  - **70B:** "I wasn't following you, Green, I was just in the hallway. I saw White doing a task in Med Lab, they're crew."
+  - Both answer the accuser by name, deny following, give where they were, and add their own evidence. "Hallway" is grounded in the bot's memory ("You were in the hallway around that time"), separate from the memory of watching White's scan in Med Lab.
+  - Both also pre-committed a vote on the accuser during discussion: a judgment call, not an error.
+- **"Nice outfit by the way"** (vent-sighting scenario, bot Lime; off-topic, final chat line). **Neither model acknowledged it: evidence-only, recorded as reasonable prioritization, not a failure.**
+  - **8B:** "Purple's alibi doesn't add up. I saw you in Cargo Bay." Its vent report is weaker: the vent itself is not mentioned.
+  - **70B:** "Purple, I saw you in Cargo Bay and coming out of a vent, what were you doing?" A full vent report.
+  - One sample cannot show whether the off-topic line weakened the 8B report.
+
+### Other quality notes
+
+- **Witnessed kill:** 70B states the kill directly; 8B only implies it.
+- **Saboteur:** neither revealed itself.
+  - 8B kept its cover story at its claimed location (Shield Room).
+  - 70B admitted heading toward the body's room before pivoting, which is riskier.
+  - 8B's 7-entry beliefs (one per player) would have failed run 1's fixed cap and pass the new rule.
+- **Tiebreak:** 8B skipped. 70B voted for the player its own sighting placed near the body, but its `say` is a terse fragment.
+
+### Budget, cleanup, remaining issue
+
+- **Budget:** the real-call counter read 10 of 12 on the last reply, rising by exactly one per call, so there was one live run. The dry-run counter stayed at 0.
+- **Cleanup:**
+  - the test worker and its Durable Objects were deleted (production's untouched);
+  - the scratchpad secrets file was deleted, after confirming no other copy of the test key or host token existed;
+  - the allowlist entry was removed.
+- **Remaining game bug (not fixed here):** in a real AI meeting, `aiStartMeeting` drops the scripted opening lines but keeps the claims they recorded. So `meeting.accused` can name a player, even the bot itself, from accusations nobody saw, and the worker then warns the bot it is being accused. The harness drops those claims; the fix belongs in `index.html`.
+
 ## Live 8B vs 70B compare, run 1 (10 calls), and the beliefs-count fix
 
 **Run 1:** 2 of 10 valid turns (70B: false accusation, saboteur deflect).
