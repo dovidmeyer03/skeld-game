@@ -1353,8 +1353,10 @@ function rectHit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 function layoutNames(L,obs,measure){const placed=obs.slice(),out=[];
  const pri=e=>e.a.isPlayer?2:e.mark?1:0,ord=L.slice().sort((p,q)=>pri(q)-pri(p)||q.y-p.y||p.a.id-q.a.id);
  for(const e of ord){const w=measure(e.a.name)+4;let ty=e.y-40,k=0;const box=t=>({x:e.x-w/2,y:t-NT_H/2,w,h:NT_H});
-  while(k<3&&placed.some(o=>rectHit(box(ty),o))){ty-=NT_H;k++;}
-  if(!pri(e)&&placed.some(o=>rectHit(box(ty),o)))continue;/* still colliding after 3 lifts: skip this label rather than overlap */
+  const extra=t=>{let top=t-NT_H/2;const r=[];if(e.partner){top-=10;r.push({x:e.x-18,y:top,w:36,h:10});}if(e.mark)r.push({x:e.x-10,y:top-28,w:20,h:28});return r;};
+  const busy=t=>[box(t),...extra(t)].some(q=>placed.some(o=>rectHit(q,o)));const maxK=pri(e)?6:3;
+  while(k<maxK&&busy(ty)){ty-=NT_H;k++;}
+  if(!pri(e)&&busy(ty))continue;/* still colliding after 3 lifts: skip this label rather than overlap */
   const r=box(ty);placed.push(r);let top=r.y;if(e.partner){top-=10;placed.push({x:e.x-18,y:top,w:36,h:10});}
   if(e.mark){placed.push({x:e.x-10,y:top-28,w:20,h:28});}
   out.push({e,ty,top,r});}
