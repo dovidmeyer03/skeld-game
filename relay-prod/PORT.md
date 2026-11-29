@@ -12,7 +12,7 @@
 **Only the `/ai` pipeline changed.** It is replaced by the tested pipeline from `relay-test-worker` (`../relay-test/src`):
 - `normalizeRequest`;
 - `fitMessages` (model input cap 4,000 chars);
-- `callModel`: Groq only if `GROQ_API_KEY` is set, then Workers AI `llama-3.3-70b-instruct-fp8-fast`, falling back to `llama-3.1-8b-instruct-fp8-fast`; `max_tokens` 400; 10 s deadline from request arrival;
+- `callModel`: Groq only if `GROQ_API_KEY` is set, then Workers AI `llama-3.3-70b-instruct-fp8-fast`, falling back to `llama-3.1-8b-instruct-fp8-fast`; `max_tokens` 700; 10 s deadline from request arrival;
 - `handleReply`.
 
 **Byte-identical to the baseline:**

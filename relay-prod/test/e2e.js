@@ -138,7 +138,7 @@ const body = fx.find(x => x.f === 'v1_witness.json').body, inB = inputBytes(body
   const b = JSON.stringify(req); currentBody = b; const cap = [];
   const env = makeEnv(goodAI({ prompt_tokens: 500, completion_tokens: 60 }, cap));
   const r = await post(env, b), userMsg = cap[0] ? cap[0].input.messages[1].content : '';
-  check('direct question + off-topic compliment to the bot both reach the model input', r.status === 200 && userMsg.includes(`${name}, why were you following me?`) && userMsg.includes(`${name}, nice outfit by the way.`) && cap[0].input.max_tokens === 400 && cap[0].model === M70, `${Buffer.byteLength(b)} bytes`);
+  check('direct question + off-topic compliment to the bot both reach the model input', r.status === 200 && userMsg.includes(`${name}, why were you following me?`) && userMsg.includes(`${name}, nice outfit by the way.`) && cap[0].input.max_tokens === 700 && cap[0].model === M70, `${Buffer.byteLength(b)} bytes`);
 }
 
 // 7. everything outside the AI pipeline is byte-identical to the baseline

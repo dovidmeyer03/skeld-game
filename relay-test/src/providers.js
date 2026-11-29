@@ -13,7 +13,7 @@
 //
 // Benchmark override (test worker only, reachable only with a valid X-Test-Key): modelOverride '8b' or '70b'
 // forces exactly that one Workers AI model, no Groq and no fallback, so both models answer the same requests.
-export const MAX_TOKENS = 400;
+export const MAX_TOKENS = 700;
 export const REQUEST_DEADLINE_MS = 10000;
 export const CLIENT_TIMEOUT_MS = REQUEST_DEADLINE_MS + 2000;
 export const MIN_ATTEMPT_MS = 1500;
