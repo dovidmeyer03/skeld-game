@@ -13,8 +13,13 @@ canvas{display:block;position:fixed;left:0;top:0;touch-action:none}
 // ================= SETUP =================
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let W=390,H=844,DPR=1;
-function resize(){DPR=Math.min(window.devicePixelRatio||1,3);W=window.innerWidth||390;H=window.innerHeight||844;cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);cv.style.width=W+'px';cv.style.height=H+'px';}
-addEventListener('resize',resize);resize();
+/* Size to the visible viewport: on some mobile browsers innerHeight/innerWidth include area under the browser's own
+ toolbars, which put the bottom-right action buttons partly off-screen. visualViewport is used when unzoomed and no text
+ field is focused (an on-screen keyboard must not relayout the meeting under the user's fingers). */
+function viewSize(){let w=window.innerWidth||390,h=window.innerHeight||844;const vv=window.visualViewport,ae=document.activeElement;
+ if(vv&&Math.abs((vv.scale||1)-1)<0.01&&!(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'))){if(vv.width>100)w=Math.min(w,Math.round(vv.width));if(vv.height>100)h=Math.min(h,Math.round(vv.height));}return{w,h};}
+function resize(){DPR=Math.min(window.devicePixelRatio||1,3);{const v=viewSize();W=v.w;H=v.h;}cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);cv.style.width=W+'px';cv.style.height=H+'px';}
+addEventListener('resize',resize);if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();
 const SA={t:0,b:0,l:0,r:0};
 (function(){const d=document.createElement('div');d.style.cssText='position:fixed;top:0;left:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);visibility:hidden;pointer-events:none';document.body.appendChild(d);const rd=()=>{const s=getComputedStyle(d);SA.t=parseFloat(s.paddingTop)||0;SA.r=parseFloat(s.paddingRight)||0;SA.b=parseFloat(s.paddingBottom)||0;SA.l=parseFloat(s.paddingLeft)||0;};rd();addEventListener('resize',rd);})();
 const TAU=Math.PI*2;
@@ -1333,24 +1338,38 @@ function objective(){const p=G.player;if(p.imp)return null;// saboteurs get no t
 function edgeArrow(wx,wy,col,big){const s=w2s(wx,wy);const m=big?40:36;if(s.x>m&&s.x<W-m&&s.y>m+60&&s.y<H-m)return;const cx=W/2,cy=H/2;const dx=s.x-cx,dy=s.y-cy;const tx=(W/2-m)/Math.abs(dx||1e-6),ty=(H/2-m)/Math.abs(dy||1e-6);const t=Math.min(tx,ty);const x=cx+dx*t,y=cy+dy*t;const a=Math.atan2(dy,dx);
  const c=ctx;c.save();c.translate(x,y);c.rotate(a);if(big)c.scale(1.6,1.6);c.beginPath();c.moveTo(14,0);c.lineTo(-8,-11);c.lineTo(-4,0);c.lineTo(-8,11);c.closePath();c.fillStyle=col;c.fill();c.strokeStyle='rgba(0,0,0,.7)';c.lineWidth=2;c.stroke();c.restore();}
 function btn(x,y,r,label,on,icon,fn){const c=ctx;(UI.btns||(UI.btns=[])).push({label,x,y,r});c.save();c.globalAlpha=on?1:0.35;circ(c,x,y,r);c.fillStyle=on?'rgba(30,36,52,.92)':'rgba(30,36,52,.7)';c.fill();c.strokeStyle=on?'#fff':'#889';c.lineWidth=3;c.stroke();icon(c,x,y-6,r);txt(c,label,x,y+r*0.55,Math.max(11,r*0.26),'#fff','center',true,3);c.restore();if(on)addHit(x-r,y-r,r*2,r*2,fn);}
+/* Top-left HUD layout, shared with the layout test. The icon row (ghost chat, menu, audio, map) and the zoom button below
+ the map icon are fixed; the task bar, crisis banner, its hint line and the task panel are fitted to the free width at their
+ own height (rightAt), and the task panel drops below the icon row instead of sliding under it. */
+function hudTop(nLines,open){const p=G.player,T=SA.t,icons=[{k:'menu',x:W-SA.r-138},{k:'audio',x:W-SA.r-86},{k:'map',x:W-SA.r-34}];if(!p.alive)icons.unshift({k:'ghost',x:W-SA.r-190});
+ const iconL=icons[0].x-26,rowB=T+54,zoom={x:W-SA.r-60,y:T+8,b:overviewOk()?T+104:T+54};
+ const rightAt=(y0,y1)=>{let r=W-SA.r-10;if(y0<rowB)r=Math.min(r,iconL-6);if(y0<zoom.b&&y1>T)r=Math.min(r,zoom.x-6);return r;};
+ const bx=SA.l+10,by=T+8,bh=12,bw=Math.max(80,Math.min(LAND()?300:250,rightAt(by,by+bh)-bx));
+ const R={iconL,rowB,rightAt,bar:{x:bx,y:by,w:bw,h:bh}};let ty=by+bh+8;
+ if(G.sab){R.banner={x:bx,y:ty,w:Math.min(bw,rightAt(ty,ty+26)-bx),h:26};ty+=30;R.sub={x:bx+4,y:ty,w:rightAt(ty,ty+14)-bx-4,h:14};ty+=18;}
+ if(!open){R.tasks={x:bx,y:ty,w:0,h:24};const room=rightAt(ty,ty+24)-bx;R.tasks.max=room;}
+ else{const want=Math.min(LAND()?300:260,W-SA.l-SA.r-20),lh=LAND()?16:18,h=nLines*lh+30;if(rightAt(ty,ty+h)-bx<want&&ty<Math.max(rowB,zoom.b))ty=Math.max(ty,rowB+6);if(rightAt(ty,ty+h)-bx<want)ty=Math.max(ty,zoom.b+6);
+  R.tasks={x:bx,y:ty,w:Math.min(want,rightAt(ty,ty+h)-bx),h,lh};}
+ return R;}
 function drawHUD(){const c=ctx,p=G.player;
- // progress bar
- const bx=SA.l+10,by=SA.t+8,bw=Math.min(LAND()?300:250,W-SA.l-SA.r-182),bh=12;rr(c,bx,by,bw,bh,6);c.fillStyle='rgba(10,18,14,.85)';c.fill();c.strokeStyle='#cfd8e6';c.lineWidth=1.5;c.stroke();
- const fr=CFG.taskBar==='never'?0:(CFG.taskBar==='meetings'&&!isClient()?G.tasksShown:G.tasksDone)/Math.max(1,G.tasksTotal);if(fr>0){rr(c,bx+2,by+2,Math.max(8,(bw-4)*fr),bh-4,4);c.fillStyle='#46d160';c.fill();}
- c.strokeStyle='rgba(207,216,230,.35)';c.lineWidth=1;for(let i=1;i<10;i++){const x=bx+bw*i/10;c.beginPath();c.moveTo(x,by+2);c.lineTo(x,by+bh-2);c.stroke();}
- {const lab=CFG.taskBar==='never'?'CREW TASKS (hidden)':CFG.taskBar==='meetings'?'CREW TASKS (at meetings)':'CREW TASKS';const iconsLeft=W-SA.r-158;c.font='800 10px system-ui,sans-serif';const lw2=c.measureText(lab).width;
-  if(bx+bw+8+lw2<=iconsLeft-6)txt(c,lab,bx+bw+8,by+bh/2,10,'#cfd8e6','left',true,3);else{const f=fitText(c,lab,bw-12,9);txt(c,f.str,bx+6,by+bh/2+0.5,f.fs,'#ffffff','left',true,2.5);}}
- let ty=by+bh+8;
- if(G.sab){const S=G.sab;const lbl=S.type==='melt'?`REACTOR MELTDOWN ${Math.ceil(S.t)}s`:`OXYGEN DEPLETING ${Math.ceil(S.t)}s`;const fl=Math.sin(G.rt*8)>0;rr(c,bx,ty,bw,26,6);c.fillStyle=fl?'#b01818':'#6a0c0c';c.fill();txt(c,'⚠ '+lbl,bx+bw/2,ty+13,13,'#fff','center',true,3);ty+=30;
-  const sub=S.type==='melt'?`Hold both hand scanners in Reactor Core${sabDir(S)}`:`Enter code ${S.code} in Hydroponics & Records (${S.pts.filter(q=>q.fixed).length}/2)`;txt(c,sub,bx+4,ty+6,11,'#ffb3b3','left',true,3);ty+=18;}
- // task list
  const lines=p.tasks.map(t=>{const d=TASKDEF[t.kind];const s=curStation(t);return{t:`${s.room}: ${d.name}`+(t.kind==='data'?` (${t.done?2:t.step}/2)`:''),done:t.done,part:t.step>0&&!t.done};});
  if(p.role&&!p.imp)lines.push({t:ROLES[p.role].name+': '+ROLES[p.role].desc,role:true});
+ const HT=hudTop(lines.length,G.tasksOpen);UI.hud=HT;
+ // progress bar
+ const bx=HT.bar.x,by=HT.bar.y,bw=HT.bar.w,bh=HT.bar.h;rr(c,bx,by,bw,bh,6);c.fillStyle='rgba(10,18,14,.85)';c.fill();c.strokeStyle='#cfd8e6';c.lineWidth=1.5;c.stroke();
+ const fr=CFG.taskBar==='never'?0:(CFG.taskBar==='meetings'&&!isClient()?G.tasksShown:G.tasksDone)/Math.max(1,G.tasksTotal);if(fr>0){rr(c,bx+2,by+2,Math.max(8,(bw-4)*fr),bh-4,4);c.fillStyle='#46d160';c.fill();}
+ c.strokeStyle='rgba(207,216,230,.35)';c.lineWidth=1;for(let i=1;i<10;i++){const x=bx+bw*i/10;c.beginPath();c.moveTo(x,by+2);c.lineTo(x,by+bh-2);c.stroke();}
+ {const lab=CFG.taskBar==='never'?'CREW TASKS (hidden)':CFG.taskBar==='meetings'?'CREW TASKS (at meetings)':'CREW TASKS';c.font='800 10px system-ui,sans-serif';const lw2=c.measureText(lab).width;
+  if(bx+bw+8+lw2<=HT.rightAt(by,by+bh)){txt(c,lab,bx+bw+8,by+bh/2,10,'#cfd8e6','left',true,3);HT.label={x:bx+bw+8,y:by,w:lw2,h:bh};}else{const f=fitText(c,lab,bw-12,9);txt(c,f.str,bx+6,by+bh/2+0.5,f.fs,'#ffffff','left',true,2.5);}}
+ if(G.sab){const S=G.sab,B=HT.banner,U=HT.sub;const lbl=S.type==='melt'?`REACTOR MELTDOWN ${Math.ceil(S.t)}s`:`OXYGEN DEPLETING ${Math.ceil(S.t)}s`;const fl=Math.sin(G.rt*8)>0;rr(c,B.x,B.y,B.w,B.h,6);c.fillStyle=fl?'#b01818':'#6a0c0c';c.fill();{let f=fitText(c,'⚠ '+lbl,B.w-8,13);if(f.str.endsWith('…'))f=fitText(c,'⚠ '+(S.type==='melt'?'MELTDOWN ':'OXYGEN ')+Math.ceil(S.t)+'s',B.w-8,13);/* the countdown must stay readable */txt(c,f.str,B.x+B.w/2,B.y+13,f.fs,'#fff','center',true,3);}
+  const sub=S.type==='melt'?`Hold both hand scanners in Reactor Core${sabDir(S)}`:`Enter code ${S.code} in Hydroponics & Records (${S.pts.filter(q=>q.fixed).length}/2)`;{const f=fitText(c,sub,U.w,11,'800 ');txt(c,f.str,U.x,U.y+6,f.fs,'#ffb3b3','left',true,3);}}
+ const ty=HT.tasks.y;
+ // task list
  const mine=p.tasks.filter(t=>!t.fake||true),nd=mine.filter(t=>t.done).length;
- if(!G.tasksOpen){const lbl='▸ '+(p.imp?'Fake tasks ':'Tasks ')+nd+'/'+mine.length;c.font='800 12px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';const tw=Math.ceil(c.measureText(lbl).width),room=W-SA.r-166-bx,showBar=8+tw+10+46+8<=room,cw3=showBar?8+tw+10+46+8:Math.min(room,8+tw+8);rr(c,bx,ty,cw3,24,8);c.fillStyle='rgba(15,20,30,.78)';c.fill();const lf=fitText(c,lbl,cw3-16,12,'800 ');txt(c,lf.str,bx+8,ty+12,lf.fs,p.imp?'#ff8a8a':'#fff','left',true);if(showBar){const bx2=bx+8+tw+10;rr(c,bx2,ty+9,46,6,3);c.fillStyle='#22302a';c.fill();rr(c,bx2,ty+9,46*nd/Math.max(1,mine.length),6,3);c.fillStyle='#46d160';c.fill();}addHit(bx,ty,cw3,24,()=>{G.tasksOpen=true;try{localStorage.setItem('kestrel_tasks_open','1');}catch(_){}SND.play('ui');});}
- else{const lw=Math.min(LAND()?300:260,W-110);const lh=LAND()?16:18;const h=lines.length*lh+30;rr(c,bx,ty,lw,h,8);c.fillStyle='rgba(15,20,30,.72)';c.fill();
- {const hf=fitText(c,(G.tasksOpen?'▾ ':'▸ ')+(p.imp?'Fake tasks (blend in; they do nothing)':'Tasks'+(p.alive?'':'  (ghost: keep helping!)')),Math.max(80,W-SA.r-166-(bx+8)),12,'800 ');txt(c,hf.str,bx+8,ty+13,hf.fs,p.imp?'#ff8a8a':'#fff','left',true);}addHit(bx,ty,lw,26,()=>{G.tasksOpen=false;try{localStorage.setItem('kestrel_tasks_open','0');}catch(_){}SND.play('ui');});
- if(G.tasksOpen)lines.forEach((l,i)=>{const yy=ty+34+i*lh;c.font='600 11.5px system-ui,sans-serif';const col=l.role?ROLES[p.role].col:l.done?'#4fe06a':l.part?'#ffe066':'#f2f4f8';txt(c,l.role&&l.t.length>48?l.t.slice(0,47)+'…':l.t,bx+10,yy,11.5,col,'left',l.done);if(l.done){const w=c.measureText(l.t).width;c.strokeStyle='#4fe06a';c.lineWidth=1.5;c.beginPath();c.moveTo(bx+10,yy);c.lineTo(bx+10+w,yy);c.stroke();}});}
+ if(!G.tasksOpen){const lbl='▸ '+(p.imp?'Fake tasks ':'Tasks ')+nd+'/'+mine.length;c.font='800 12px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';const tw=Math.ceil(c.measureText(lbl).width),room=HT.tasks.max,showBar=8+tw+10+46+8<=room,cw3=showBar?8+tw+10+46+8:Math.min(room,8+tw+8);HT.tasks.w=cw3;rr(c,bx,ty,cw3,24,8);c.fillStyle='rgba(15,20,30,.78)';c.fill();const lf=fitText(c,lbl,cw3-16,12,'800 ');txt(c,lf.str,bx+8,ty+12,lf.fs,p.imp?'#ff8a8a':'#fff','left',true);if(showBar){const bx2=bx+8+tw+10;rr(c,bx2,ty+9,46,6,3);c.fillStyle='#22302a';c.fill();rr(c,bx2,ty+9,46*nd/Math.max(1,mine.length),6,3);c.fillStyle='#46d160';c.fill();}addHit(bx,ty,cw3,24,()=>{G.tasksOpen=true;try{localStorage.setItem('kestrel_tasks_open','1');}catch(_){}SND.play('ui');});}
+ else{const lw=HT.tasks.w,lh=HT.tasks.lh,h=HT.tasks.h;rr(c,bx,ty,lw,h,8);c.fillStyle='rgba(15,20,30,.72)';c.fill();
+ {const hf=fitText(c,'▾ '+(p.imp?'Fake tasks (blend in; they do nothing)':'Tasks'+(p.alive?'':'  (ghost: keep helping!)')),lw-16,12,'800 ');txt(c,hf.str,bx+8,ty+13,hf.fs,p.imp?'#ff8a8a':'#fff','left',true);}addHit(bx,ty,lw,26,()=>{G.tasksOpen=false;try{localStorage.setItem('kestrel_tasks_open','0');}catch(_){}SND.play('ui');});
+ lines.forEach((l,i)=>{const yy=ty+34+i*lh;const col=l.role?ROLES[p.role].col:l.done?'#4fe06a':l.part?'#ffe066':'#f2f4f8';const f=fitText(c,l.t,lw-20,11.5,'600 ');txt(c,f.str,bx+10,yy,f.fs,col,'left',l.done);if(l.done){c.font='600 '+f.fs+'px system-ui,sans-serif';const w=c.measureText(f.str).width;c.strokeStyle='#4fe06a';c.lineWidth=1.5;c.beginPath();c.moveTo(bx+10,yy);c.lineTo(bx+10+w,yy);c.stroke();}});}
  // in-game menu button (left of the audio and map buttons)
  {const qx=W-SA.r-138,qy=SA.t+30;menuIcon(ctx,qx,qy);}
  // audio button + panel
@@ -1381,10 +1400,10 @@ function drawHUD(){const c=ctx,p=G.player;
  // whole-map view: a clean overview (no on-map action buttons or joystick); the zoom button in the top bar closes it
  if(overviewOn()){if(G.toast)txt(c,G.toast.text,W/2,H*0.3,16,'#7dff9a','center',true,4);{const f=fitText(c,'Whole-map view: tap the zoom button, Z or Esc to return',W-SA.l-SA.r-24,12,'800 ');txt(c,f.str,W/2,H-SA.b-16,f.fs,'rgba(255,255,255,.8)','center',true,3);}return;}
  // buttons
- const r=LAND()?clamp(H*0.13,40,52):clamp(W*0.13,42,54);const ux=W-SA.r-r-14,uy=H-SA.b-r-20;const LSx=LAND();
- const slot={use:{x:ux,y:uy,r},report:LSx?{x:ux-r*2-14,y:uy+r*0.15,r:Math.max(38,r*0.85)}:{x:ux,y:uy-r-Math.max(38,r*0.85)-14,r:Math.max(38,r*0.85)}};
- slot.top=LSx?{x:ux,y:uy-r-r*0.8-12,r:r*0.8}:{x:ux,y:slot.report.y-slot.report.r-r*0.8-14,r:r*0.8};
- slot.kill=LSx?{x:slot.report.x-slot.report.r-14-r,y:uy,r}:{x:ux-r*2-16,y:uy,r};UI.slots=slot;
+ const r=LAND()?clamp(H*0.13,40,52):clamp(W*0.13,42,54);const ux0=W-SA.r-r-14,uy0=H-SA.b-r-20;const LSx=LAND();
+ const slot={use:{x:ux0,y:uy0,r},report:LSx?{x:ux0-r*2-14,y:uy0+r*0.15,r:Math.max(38,r*0.85)}:{x:ux0,y:uy0-r-Math.max(38,r*0.85)-14,r:Math.max(38,r*0.85)}};
+ slot.top=LSx?{x:ux0,y:uy0-r-r*0.8-12,r:r*0.8}:{x:ux0,y:slot.report.y-slot.report.r-r*0.8-14,r:r*0.8};
+ slot.kill=LSx?{x:slot.report.x-slot.report.r-14-r,y:uy0,r}:{x:ux0-r*2-16,y:uy0,r};for(const k in slot){const q=slot[k];q.x=clamp(q.x,SA.l+q.r+4,W-SA.r-q.r-4);q.y=clamp(q.y,SA.t+q.r+4,H-SA.b-q.r-4);}/* never past the visible safe area */UI.slots=slot;const ux=slot.use.x,uy=slot.use.y;
  const ut=G.useT;const useLbl=ut&&ut.type==='vent'?'VENT':ut&&ut.type==='exitvent'?'EXIT':'USE';btn(ux,uy,r,useLbl,!!ut&&!G.mg,(c,x,y,r)=>{c.fillStyle='#fff';c.beginPath();c.moveTo(x-r*0.18,y+r*0.25);c.lineTo(x-r*0.18,y-r*0.3);c.quadraticCurveTo(x-r*0.18,y-r*0.42,x-r*0.06,y-r*0.42);c.quadraticCurveTo(x+r*0.06,y-r*0.42,x+r*0.06,y-r*0.3);c.lineTo(x+r*0.06,y-r*0.05);c.lineTo(x+r*0.3,y);c.quadraticCurveTo(x+r*0.38,y+r*0.05,x+r*0.32,y+r*0.25);c.closePath();c.fill();},doUse);
  btn(slot.report.x,slot.report.y,slot.report.r,'REPORT',!!G.repT,(c,x,y,r)=>{c.fillStyle='#ff5050';c.beginPath();c.moveTo(x-r*0.4,y-r*0.12);c.lineTo(x+r*0.1,y-r*0.38);c.lineTo(x+r*0.1,y+r*0.22);c.lineTo(x-r*0.4,y+r*0.02);c.closePath();c.fill();c.fillRect(x-r*0.4,y-r*0.12,r*0.14,r*0.3);c.strokeStyle='#ff5050';c.lineWidth=3;c.beginPath();c.arc(x+r*0.18,y-r*0.08,r*0.22,-0.8,0.8);c.stroke();},doReport);
  if(!p.imp&&p.role){const st=abilityState();const R0=ROLES[p.role];if(st){const sx=slot.top.x,sy=slot.top.y;btn(sx,sy,slot.top.r,st.label,st.on||st.active,(c,x,y,rr2)=>{c.fillStyle=R0.col;c.beginPath();c.arc(x,y,rr2*0.3,0,TAU);c.fill();c.strokeStyle=R0.col;c.lineWidth=2;c.beginPath();c.arc(x,y,rr2*0.48,-0.6,0.6);c.stroke();c.beginPath();c.arc(x,y,rr2*0.48,Math.PI-0.6,Math.PI+0.6);c.stroke();},doAbility);if(st.active){c.strokeStyle=R0.col;c.lineWidth=3;circ(c,sx,sy,slot.top.r+4);c.stroke();}}
