@@ -600,6 +600,8 @@ function chatClaims(text,sp){const M=G.M,A=G.agents;if(!M)return;const low=Strin
  if(named.length&&/\bvent/.test(low))M.claims.push({type:'vent',sp:sp.id,target:named[0].id});
  else if(named.length&&RX_ACC.test(low)&&!RX_VOUCH.test(low))M.claims.push({type:'accuse',sp:sp.id,target:named[0].id});
  else if(named.length&&RX_VOUCH.test(low))M.claims.push({type:'vouch',sp:sp.id,target:named[0].id});
+ /* a bot naming someone together with the death room counts as placing them at the scene, but only when its own memory has that sighting */
+ if(M.death&&M.droom&&!sp.human&&low.includes(M.droom.toLowerCase()))for(const n of named)if(sightingsOf(sp,n.id,M.td-6,M.td+4).some(z=>z.room===M.droom)&&!M.claims.some(c=>c.type==='scene'&&c.sp===sp.id&&c.target===n.id))M.claims.push({type:'scene',sp:sp.id,target:n.id});
  if(room&&RX_SELF.test(low)){M.alibi[sp.id]=[room.name];const ins=[];for(const b of shuffle(A.filter(q=>q.alive&&!q.human&&!q.imp&&q!==sp))){const q=sightingsOf(b,sp.id,M.w0,M.w1);const bad=q.find(z=>z.room!==room.name&&!z.room.startsWith('the hall'));if(bad&&!q.some(z=>z.room===room.name)){ins.push({who:b.id,text:`That's not true, ${sp.name}. I saw you in ${bad.room}.`});M.claims.push({type:'contra',sp:b.id,target:sp.id});break;}}{const ok=scriptIns(M,ins);if(ok.length&&!M.aiOn)M.lines.splice(M.shown,0,...ok);}}}
 function skeptics(spId,tId){const pool=shuffle(G.agents.filter(b=>b.alive&&!b.human&&!b.imp&&b.id!==spId&&b.id!==tId));const r=Math.random();const n=r<0.3?0:r<0.8?1:2;return pool.slice(0,n);}
 const ASKWHY=['Why {T}? What did you see, {S}?','{S}, do you have any evidence?','Based on what, {S}?','Hold on. Why {T}?'];
@@ -854,14 +856,14 @@ function susMap(b,M){const A=G.agents;const s={};for(const a of A)if(a.alive&&a!
  for(const v of b.visual)if(v.t>=G.lastMeetT&&s[v.id]!=null)s[v.id]-=90;
  const discredited=new Set(M.claims.filter(c=>c.type==='contra'||c.type==='witness').map(c=>c.target));
  const trust=sp=>{let t=discredited.has(sp)?0.6:1;if(A[sp].human)t*=0.7;return t;};
- const W={witness:110,contra:30,accuse:12,lastwith:6,vouch:-16,visual:-70,tracked:55,noproof:8,vent:0};
+ const W={witness:110,contra:30,scene:30,accuse:12,lastwith:6,vouch:-16,visual:-70,tracked:55,noproof:8,vent:0};
  for(const c of M.claims){if(c.sp===b.id)continue;if(c.target===b.id){if(s[c.sp]!=null)s[c.sp]+=c.type==='vouch'?-4:(c.type==='accuse'?20:45);continue;}if(s[c.target]!=null)s[c.target]+=(c.type==='vent'?ventW(c.target):W[c.type]||0)*trust(c.sp);}
  for(const c of M.claims)if(c.sp===b.id&&c.type==='contra'&&s[c.target]!=null)s[c.target]+=40;
  for(const n of socialNotes())if(s[n.who]!=null&&n.who!==b.id)s[n.who]+=n.w*(M.claims.some(c=>c.target===n.about||c.target===n.who)?1:0.5);
  if(M.death){for(const a of A){if(s[a.id]==null)continue;const q=sightingsOf(b,a.id,M.td-6,M.td+4);if(q.some(z=>z.room!==M.droom))s[a.id]-=30;else if(q.some(z=>z.room===M.droom))s[a.id]+=15;}}
  return s;}
 function recordSocial(M){const e={round:M.round,accuses:[],vouches:[],votes:CFG.anonVotes?null:Object.assign({},M.votes)};
- for(const c of M.claims){if(c.sp===c.target||(M.aiOn&&c.type==='contra'))continue;if(['accuse','witness','contra','vent','tracked'].includes(c.type))e.accuses.push([c.sp,c.target]);else if(c.type==='vouch'||c.type==='visual')e.vouches.push([c.sp,c.target]);}
+ for(const c of M.claims){if(c.sp===c.target||(M.aiOn&&c.type==='contra'))continue;if(['accuse','witness','contra','scene','vent','tracked'].includes(c.type))e.accuses.push([c.sp,c.target]);else if(c.type==='vouch'||c.type==='visual')e.vouches.push([c.sp,c.target]);}
  G.social.meetings.push(e);if(G.social.meetings.length>8)G.social.meetings.shift();}
 function socialNotes(){const A=G.agents,S=G.social,N=id=>A[id]?A[id].name:'?',out=[];const cnt={};
  for(const m of S.meetings)for(const [sp,t] of m.vouches){const k=sp+':'+t;cnt[k]=(cnt[k]||0)+1;}
@@ -870,7 +872,19 @@ function socialNotes(){const A=G.agents,S=G.social,N=id=>A[id]?A[id].name:'?',ou
  for(const ej of S.ejected){if(ej.imp==null)continue;for(const m of S.meetings){if(ej.imp)for(const [sp,t] of m.vouches)if(t===ej.id)out.push({who:sp,about:t,w:35,s:`${N(sp)} defended ${N(t)}, who was ejected and confirmed a Saboteur.`});
   if(!ej.imp)for(const [sp,t] of m.accuses)if(t===ej.id)out.push({who:sp,about:t,w:12,s:`${N(sp)} pushed against ${N(t)}, who was ejected and confirmed crew.`});}}
  const uniq=new Map();for(const n of out)if(!uniq.has(n.s))uniq.set(n.s,n);return [...uniq.values()];}
+/* Hard evidence a crew bot must vote on, in AI and scripted meetings alike (the AI vote field could ignore what the same
+ bots had established in chat). Scored per suspect: a witness claim by someone else 3, each other speaker who
+ contradicted their alibi or placed them at the scene (memory-checked) 1, and this bot's own sighting of the suspect in the death room around the death time together with an
+ alibi naming another room 2. A score of 2 or more (and a bot's own witnessed kill, always) decides the vote. */
+function evidenceVote(b,M){if(b.imp)return null;const A=G.agents;
+ const w=b.witness.find(w=>w.t>=G.lastMeetT&&A[w.killer]&&A[w.killer].alive&&w.killer!==b.id);if(w)return w.killer;
+ let best=null,bs=1;for(const a of A){if(!a.alive||a===b)continue;const cl=(M.claims||[]).filter(c=>c.target===a.id&&c.sp!==a.id);
+  let sc=(cl.some(c=>c.type==='witness')?3:0)+new Set(cl.filter(c=>c.type==='contra'||c.type==='scene').map(c=>c.sp)).size;
+  if(M.death&&M.droom){const al=M.alibi&&M.alibi[a.id];if(al&&al.length&&!al.includes(M.droom)&&sightingsOf(b,a.id,M.td-6,M.td+4).some(z=>z.room===M.droom))sc+=2;}
+  if(sc>bs){bs=sc;best=a.id;}}
+ return best;}
 function botVote(b,M){const A=G.agents;
+ {const ev=evidenceVote(b,M);if(ev!=null)return ev;}
  if(M.aiOn)return (b.aiVote!=null&&(b.aiVote==='skip'||(A[b.aiVote]&&A[b.aiVote].alive)))?b.aiVote:'skip';
  {const w=b.witness.find(w=>w.t>=G.lastMeetT&&A[w.killer]&&A[w.killer].alive&&w.killer!==b.id);if(w&&!b.imp)return w.killer;}
  if(b.aiVote!=null&&(b.aiVote==='skip'||(A[b.aiVote]&&A[b.aiVote].alive)))return b.aiVote;
