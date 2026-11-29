@@ -11,6 +11,8 @@ import { makeEnv, post } from './worker_e2e.js';
 import { PROVIDER_CASES, blockNetwork } from './providers.js';
 blockNetwork(); // no real network anywhere in this suite
 import { FIXTURES } from './fixtures.js';
+import { SAY_MAX } from '../src/contract.js';
+import { LIMITS } from '../src/turn.js';
 import { SCENARIOS, REQUESTS } from './behavior.js';
 
 let fail = 0, total = 0;
@@ -134,6 +136,24 @@ for (const sc of SCENARIOS) {
     }
     check('behavior', sc.name + ': ' + c.name, ok, info);
   }
+}
+
+// (9) direct-address answers: budget and ordering (small talk / compliments were ignored in the Nov 28 live test)
+{
+  const base = norm({ botId: 'Lime', meeting: { phase: 'discussion', round: 2 }, memories: ['You are crew. You only know what you saw yourself.', 'You saw Blue in Med Lab.'], chat: [], targets: ['Red', 'Blue', 'Cyan'] });
+  const sys = buildSystem(base), d = sys.slice(sys.indexOf('MEETING, DISCUSSION'));
+  const iAnswer = d.search(/OPENS with a brief, natural answer/), iEvid = d.search(/then gives your evidence/), iOther = d.search(/Otherwise share your strongest evidence/);
+  check('prompt', 'discussion say budget is SAY_MAX (240), the same number the contract enforces', SAY_MAX === 240 && LIMITS.say === SAY_MAX && d.includes(`at most ${SAY_MAX} characters`) && !/\b200 characters\b/.test(sys), `SAY_MAX=${SAY_MAX} LIMITS.say=${LIMITS.say}`);
+  check('prompt', 'discussion: answering a direct address comes before evidence', iAnswer >= 0 && iEvid > iAnswer && iOther > iEvid, `answer@${iAnswer} evidence@${iEvid} otherwise@${iOther}`);
+  check('prompt', 'discussion: direct address covers questions, accusations, small talk, compliments, off-topic', ['a question about what you did', 'an accusation', 'small talk', 'a compliment', 'an off-topic remark'].every(k => d.includes(k)));
+  const others = ['voting', 'play'].map(ph => buildSystem(norm({ botId: 'Lime', meeting: { phase: ph, round: 2 }, memories: ['You are crew. You only know what you saw yourself.'], chat: [], targets: ['Red', 'Blue', 'Cyan'], ...(ph === 'play' ? { ext: { v: 1, options: ['wander'] } } : {}) })));
+  check('prompt', 'voting and play instructions unchanged (no direct-address rule)', others.every(s => !s.includes('OPENS with')), '');
+  // fitting under pressure still keeps old chat lines that name the bot (the compliment and the question)
+  const filler = [...Array(26)].map((_, k) => ({ speaker: ['Red', 'Blue', 'Cyan'][k % 3], text: `Line ${k}: I was doing tasks in Records and Navigation, then walked past Storage and the Reactor without seeing anything odd at all.` }));
+  const chat = [{ speaker: 'Red', text: 'Lime, nice outfit by the way.' }, { speaker: 'Blue', text: 'Lime, why were you following me?' }].concat(filler);
+  const req = norm({ botId: 'Lime', meeting: { phase: 'discussion', round: 2 }, memories: ['You are crew. You only know what you saw yourself.', 'You saw Blue in Med Lab.'], chat, targets: ['Red', 'Blue', 'Cyan'] });
+  const fit = fitMessages(req, 4000), u = fit.ok ? fit.messages[1].content : '';
+  check('prompt', 'fitMessages spares chat lines that name the bot (compliment + question survive a full chat)', fit.ok && u.includes('Lime, nice outfit by the way.') && u.includes('Lime, why were you following me?') && (fit.omitted.chat || 0) > 0, fit.ok ? `chat dropped ${fit.omitted.chat}, size ${fit.size}` : fit.reason);
 }
 
 console.log(`\n${total - fail}/${total} checks passed`);

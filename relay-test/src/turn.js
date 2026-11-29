@@ -8,7 +8,8 @@
 // offer is a rejection. Rejections carry a reason code and shape facts only, never the model's text.
 
 // beliefs: no fixed cap; at most one per listed target (see validateTurn), which is what the prompt states.
-export const LIMITS = { say: 200, plan: 160, raw: 20000 };
+import { SAY_MAX } from './contract.js';
+export const LIMITS = { say: SAY_MAX, plan: 160, raw: 20000 };
 export const BELIEF_VALUES = ['trust', 'suspect', 'unsure'];
 export const FIELDS = ['say', 'vote', 'beliefs', 'plan', 'act'];
 

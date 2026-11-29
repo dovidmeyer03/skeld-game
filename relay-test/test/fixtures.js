@@ -2,6 +2,8 @@
 // expect: 'accept' or the exact rejection reason. Covers the plausible shapes behind the 5/5 live 502s.
 // Requests are now in the game's real v1 shape (identity + role line), normalized by contract.js before use.
 // The extraction/schema expectations are unchanged from the previous suite.
+import { SAY_MAX } from '../src/contract.js';
+const SAY_FULL = 'Thanks Red, nice of you to say! I saw Blue leave Med Lab right before the body was found. '.repeat(4).slice(0, SAY_MAX);
 const REQ = { botId: 'Lime', meeting: { phase: 'discussion', round: 1 }, memories: ['You are crew. You only know what you saw yourself.'], chat: [], targets: ['Red', 'Blue', 'Cyan'] };
 // options only exist in the play phase (play-phase decisions); there say is dropped and act is required
 const REQ_OPTS = Object.assign({}, REQ, { meeting: { phase: 'play', round: 1 }, ext: { v: 1, options: ['task:Med Lab', 'go:Records', 'wander'] } });
@@ -42,7 +44,8 @@ export const FIXTURES = [
   { name: 'empty object', raw: '{}', req: REQ, expect: 'schema:missing_say' },
   // --- schema drift: wrong types / invented values
   { name: 'say is a number', raw: j(Object.assign({}, GOOD, { say: 5 })), req: REQ, expect: 'schema:say' },
-  { name: 'say over 200 chars', raw: j(Object.assign({}, GOOD, { say: 'a'.repeat(201) })), req: REQ, expect: 'schema:say' },
+  { name: 'say of exactly SAY_MAX (240) chars is accepted', raw: j(Object.assign({}, GOOD, { say: SAY_FULL })), req: REQ, expect: 'accept' },
+  { name: 'say over SAY_MAX (241) chars', raw: j(Object.assign({}, GOOD, { say: 'a'.repeat(SAY_MAX + 1) })), req: REQ, expect: 'schema:say' },
   { name: 'say with a link', raw: j(Object.assign({}, GOOD, { say: 'see https://x.example' })), req: REQ, expect: 'schema:say' },
   { name: 'say with markup', raw: j(Object.assign({}, GOOD, { say: '<b>Red</b> did it' })), req: REQ, expect: 'schema:say' },
   { name: 'say leaks JSON', raw: j(Object.assign({}, GOOD, { say: '{"vote":"Red"}' })), req: REQ, expect: 'schema:say' },

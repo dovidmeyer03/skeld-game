@@ -10,6 +10,9 @@
 // A request the model cannot act on sensibly is rejected here (400, before any budget is reserved):
 // no identity, no role, options outside the play phase, play phase without options, empty targets.
 
+// Say budget for one bot line: the discussion prompt states it, the reply contract enforces it (turn.js LIMITS.say),
+// and the game client cuts AI say lines at the same length (AI_SAY_MAX in index.html). Chat display cap is 280.
+export const SAY_MAX = 240;
 const isPlain = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const NAME_RX = /^[A-Za-z][A-Za-z0-9 _-]{0,13}$/;

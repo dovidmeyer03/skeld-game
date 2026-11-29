@@ -1,7 +1,7 @@
 // Prompt builder: a short system prompt per role + phase, and a rendered brief of the bot's situation.
 // No escape hatch is offered where the phase does not allow one (no "" say in a meeting discussion, no null vote
 // when voting, no null act when options are offered). The model is never told how to say "I can't".
-import { describeOption, isAccused } from './contract.js';
+import { describeOption, isAccused, SAY_MAX } from './contract.js';
 
 const BASE = 'You are {NAME}, a player in Kestrel Station, a social deduction game on a space station. Crew do tasks and vote out the Saboteurs; Saboteurs secretly kill and sabotage. Reply with ONE JSON object and nothing else: no prose, no markdown, no code fences.';
 
@@ -11,7 +11,7 @@ const ROLE = {
 };
 
 const PHASE = {
-  discussion: 'MEETING, DISCUSSION. Keys: "say": 1-2 sentences you say to the group now; required, never empty. Share your strongest evidence (who, where), or answer an accusation against you, or ask one named player a pointed question. If anyone addressed you directly (a question about what you did, an accusation, even small talk or a compliment), answer them briefly and naturally, like a person, in the same breath as your evidence; stay within 200 characters. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "vote": null, or the name you intend to vote for. "plan": one short sentence. "act": null.',
+  discussion: `MEETING, DISCUSSION. Keys: "say": 1-2 sentences you say to the group now; required, never empty; at most ${SAY_MAX} characters. If anyone in the CHAT spoke to you by name (a question about what you did, an accusation, or small talk, a compliment or an off-topic remark), your say OPENS with a brief, natural answer to that person, the way a human would reply, and only then gives your evidence. Otherwise share your strongest evidence (who, where), or answer an accusation against you, or ask one named player a pointed question. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "vote": null, or the name you intend to vote for. "plan": one short sentence. "act": null.`,
   voting: 'MEETING, VOTING. Keys: "vote": required; a name you marked "suspect" in beliefs, or "skip" if nobody is clearly suspicious. "say": one short line giving the reason for your vote. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "plan": one short sentence. "act": null.',
   play: 'NOT IN A MEETING: nobody hears you. Keys: "act": required; exactly one id from OPTIONS. "say": "". "vote": null. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "plan": one short sentence.'
 };
