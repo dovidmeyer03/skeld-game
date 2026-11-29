@@ -778,7 +778,7 @@ const BODYLINES=['I found {V}\'s body in {R}.','{V} is dead! Body\'s in {R}.','B
 function callMeeting(kind,caller,body){
  if(G.mode!=='play')return;
  closeMG();if(G.mode!=='play')return;// finishing the last task during the banner can end the round
- resetJoy();G.mapOpen=false;G.overview=false;
+ noteOwnDeath();resetJoy();G.mapOpen=false;G.overview=false;
  if(body){body.reported=true;}
  for(const bd of G.bodies)bd.reported=true;
  G.mode='meeting';G.sab=null;G.gcOpen=false;
@@ -958,7 +958,7 @@ function tally(){const M=G.M;const cnt={};let skip=0;for(const k in M.votes){con
  let ej=null,why='';if(best!=null&&!tie&&bv>skip)ej=best;else why=(best!=null&&(tie||bv===skip))?'Tie':'Skipped';
  M.res={cnt,skip,ej,why};M.phase='results';M.t=0;M.chatOpen=false;if(document.activeElement===CI)CI.blur();recordSocial(M);recordHistory(M);}
 function applyEject(){const M=G.M;if(M.res.ej!=null){const a=G.agents[M.res.ej];a.alive=false;a.path=[];a.sabJob=null;onDeath(a);G.social.ejected.push({id:a.id,imp:CFG.confirmEjects?a.imp:null,round:G.round});}}
-function finishMeeting(){const M=G.M;G.bodies=[];G.lastMeetT=G.t;G.buttonCD=CFG.emergCD;MUSIC.duck(false);G.killCD=Math.max(G.killCD,KILL_CD);G.pKillCD=Math.max(G.pKillCD,KILL_CD);G.sabCD=Math.max(G.sabCD,30);
+function finishMeeting(){const M=G.M;G.deathNote=null;G.bodies=[];G.lastMeetT=G.t;G.buttonCD=CFG.emergCD;MUSIC.duck(false);G.killCD=Math.max(G.killCD,KILL_CD);G.pKillCD=Math.max(G.pKillCD,KILL_CD);G.sabCD=Math.max(G.sabCD,30);
  for(const a of G.agents){a.witOld=(a.witOld||[]).concat(a.witness).slice(-8);a.ventOld=(a.ventOld||[]).concat(a.ventSaw).slice(-4);a.witness=[];a.ventSaw=[];a.wantBell=null;a.engPlan=null;a.inVent=null;a.reportBody=null;a.selfRep=null;a.state='normal';a.target=null;a.sabJob=null;a.goalTag='';a.huntT=0;}
  seatAll();G.cam.x=G.player.x;G.cam.y=G.player.y;G.M=null;G.mode='play';CI.value='';CI.blur();for(const a of G.agents)a.aiVote=null;checkWin();}
 
@@ -1438,7 +1438,7 @@ function drawMapOverlay(){const c=ctx;c.fillStyle='rgba(5,10,25,.9)';c.fillRect(
  c.fillStyle=G.player.col;circ(c,ox+G.player.x*s,oy+G.player.y*s,6);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.stroke();
  txt(c,'KESTREL STATION: tap to close',W/2,oy-24,14,'#fff','center',true);addHit(0,0,W,H,()=>{G.mapOpen=false;});}
 function drawDeathFx(){const c=ctx,f=G.deathFx,t=2.8-f.t,L=LAND(),S=L?1.5:2.2;c.fillStyle='rgba(0,0,0,.75)';c.fillRect(0,0,W,H);c.fillStyle='#5a0c0c';c.fillRect(0,H/2-90,W,180);
- const k=f.killer;const kx=W/2-80+Math.min(1,t*3)*60;c.save();c.translate(kx,H/2+60);c.scale(S,S);drawSpacer(c,0,0,k.col,1,t*8,t<0.4,1);c.restore();
+ const k=f.killer;const kx=W/2-80+Math.min(1,t*3)*60;if(k){c.save();c.translate(kx,H/2+60);c.scale(S,S);drawSpacer(c,0,0,k.col,1,t*8,t<0.4,1);c.restore();}
  c.save();c.translate(W/2+60,H/2+60);c.scale(S,S);if(t<0.4)drawSpacer(c,0,0,G.player.col,-1,0,false,1);else drawBody(c,0,0,G.player.col);c.restore();
  if(t>0.3&&t<0.6){c.fillStyle='rgba(255,255,255,'+(0.6-t)*3+')';c.fillRect(0,0,W,H);}
  txt(c,'YOU WERE ELIMINATED',W/2,H/2-(L?70:60),24,'#fff','center',true,5);txt(c,'You are now a ghost. Finish your tasks to help the crew.',W/2,H/2+(L?78:120),12,'#fcc','center',true,3);}
@@ -1513,7 +1513,7 @@ function drawMeeting(){const c=ctx,M=G.M;c.fillStyle='rgba(4,6,14,.82)';c.fillRe
    if(M.sel===a.id){const bs=Math.min(28,chh-6),ox=x+cw-2*bs-12,oy=y+chh/2-bs/2;rr(c,ox,oy,bs,bs,6);c.fillStyle='#2f9a4a';c.fill();txt(c,'✓',ox+bs/2,oy+bs/2+1,16,'#fff','center',true);addHit(ox-3,oy-3,bs+6,bs+6,()=>castVote(a.id));rr(c,ox+bs+6,oy,bs,bs,6);c.fillStyle='#b33';c.fill();txt(c,'✕',ox+bs*1.5+6,oy+bs/2+1,15,'#fff','center',true);addHit(ox+bs+3,oy-3,bs+6,bs+6,()=>{M.sel=null;SND.play('ui');});}}});
  // footer: SKIP VOTE (voting only) + free-text composer (both phases)
  const F=Lo.foot;
- if(!p.alive){const f=fitText(c,NET.role?'You are dead. Only other ghosts can read your chat.':'You are dead. Watch, but you cannot chat or vote.',F.w-8,12,'800 ');txt(c,f.str,F.x+F.w/2,F.y+F.h/2,f.fs,'#ffb3b3','center',true);}
+ if(!p.alive){const f=fitText(c,(G.deathNote?'You were eliminated. ':'')+(NET.role?'You are dead. Only other ghosts can read your chat.':'You are dead. Watch, but you cannot chat or vote.'),F.w-8,12,'800 ');txt(c,f.str,F.x+F.w/2,F.y+F.h/2,f.fs,'#ffb3b3','center',true);}
  else if(M.phase==='discuss'&&!M.chatOpen){if(G.aiStatus==='quota'){const f=fitText(c,'AI unavailable (daily limit reached): bots use automatic responses',F.w-8,11,'800 ');txt(c,f.str,F.x+F.w/2,F.y+F.h/2,f.fs,'#ffcf8a','center',true);}else txt(c,'Open chat (top right) to read and type messages',F.x+F.w/2,F.y+F.h/2,11,'#8f9bb8','center',true);}
  else{let cx=F.x,cw2=F.w,cy=F.y+4;
   if(M.phase==='vote'){const sbW=112,sb={x:F.x,y:F.y+4,w:sbW,h:40};const can=M.votes[p.id]===undefined;rr(c,sb.x,sb.y,sb.w,sb.h,10);c.fillStyle=M.sel==='skip'?'#fff6c8':(can?'#d9e1ee':'#6a7080');c.fill();txt(c,'SKIP VOTE',sb.x+sb.w/2,sb.y+20,13,'#151a28','center',true);
@@ -1530,11 +1530,16 @@ function drawPicker(){}
 function meetingDown(x,y,id){const M=G.M;if(!M)return;const r=M.chatRect;if(r&&M.chatOpen&&x>r.x&&x<r.x+r.w&&y>r.y&&y<r.y+r.h)MDRAG={id,y,s:M.scroll};}
 function meetingMove(x,y,id){if(MDRAG&&MDRAG.id===id&&G.M){G.M.scroll=clamp(MDRAG.s+(y-MDRAG.y),0,G.M.maxScroll||0);}}
 function meetingUp(x,y,id){if(MDRAG&&MDRAG.id===id)MDRAG=null;}
+/* Own-death notice. The 2.8 s banner only draws during play, and near the bell a body is reported within ~0.3-1 s, so the
+ meeting used to replace it before the victim ever saw it. A banner still running when a meeting starts becomes deathNote,
+ shown over the meeting intro and in the dead player's footer for that meeting. */
+function noteOwnDeath(){if(G.deathFx){G.deathNote={killer:G.deathFx.killer||null};G.deathFx=null;}}
+function drawDeathNote(){const n=G.deathNote;if(!n)return;const c=ctx;const y=H*0.16;c.fillStyle='rgba(90,12,12,.92)';c.fillRect(0,y-26,W,52);txt(c,'YOU WERE ELIMINATED',W/2,y-6,Math.min(22,W*0.06),'#fff','center',true,4);txt(c,'You are a ghost now: you cannot vote or talk to the living.',W/2,y+14,12,'#fcc','center',true,3);}
 function drawMeetingIntro(M){const c=ctx,t=M.t;c.fillStyle=M.kind==='body'?'#2a0608':'#0a1430';c.fillRect(0,0,W,H);
  c.save();c.translate(W/2,H/2);for(let i=0;i<24;i++){c.rotate(TAU/24);c.fillStyle=i%2?(M.kind==='body'?'rgba(255,60,60,.25)':'rgba(255,210,60,.2)'):'rgba(0,0,0,0)';c.beginPath();c.moveTo(0,0);c.lineTo(Math.max(W,H),-60);c.lineTo(Math.max(W,H),60);c.closePath();c.fill();}c.restore();
  const s=Math.min(1,t*3);c.save();c.translate(W/2,H/2-30);c.scale(s*3,s*3);if(M.kind==='body')drawBody(c,0,10,G.agents[M.body.id].col);else{c.fillStyle='#8a1010';circ(c,0,0,14);c.fill();c.fillStyle='#e22';circ(c,0,-3,11);c.fill();c.fillStyle='#fff8';circ(c,-4,-7,3);c.fill();}c.restore();
  txt(c,M.kind==='body'?'BODY FOUND':'ASSEMBLY CALLED',W/2,H/2+70,Math.min(40,W*0.1),M.kind==='body'?'#ff4d4d':'#ffd34a','center',true,6);
- txt(c,'by '+M.caller.name,W/2,H/2+110,16,'#fff','center',true,4);}
+ txt(c,'by '+M.caller.name,W/2,H/2+110,16,'#fff','center',true,4);drawDeathNote();}
 function drawEject(M){const c=ctx,t=M.t;c.fillStyle='#02030a';c.fillRect(0,0,W,H);for(const s of STARS){const x=((s.x*W-t*40*s.s)%W+W)%W;c.fillStyle='rgba(255,255,255,'+(0.3+s.s/3)+')';c.fillRect(x,s.y*H,s.s,s.s);}
  const R=M.res;let text,sub='';if(R.ej!=null){const a=G.agents[R.ej];const isImp=R.ejImp!=null?!!R.ejImp:a.imp;c.save();c.translate(-60+t*(W+120)/5.5,H/2);c.rotate(t*2);c.scale(1.6,1.6);drawSpacer(c,0,20,a.col,1,0,false,1);c.restore();
   const conf=R.conf!=null?R.conf:CFG.confirmEjects;if(conf){text=a.isPlayer?`You were ${isImp?'':'not '}a Saboteur.`:`${a.name} was ${isImp?'':'not '}a Saboteur.`;const left=R.left!=null?R.left:G.agents.filter(q=>q.alive&&q.imp).length;sub=`${left} Saboteur${left===1?'':'s'} remain${left===1?'s':''}.`;}else text=(a.isPlayer?'You were':a.name+' was')+' ejected.';}
@@ -1696,7 +1701,7 @@ function clientRecv(m){const d=(m.data&&typeof m.data==='object')?m.data:{};
   case 'proto_bad':showClosed('Your copy of the game is out of date for this room. Please refresh the page, then rejoin.');break;
   default:break;/* unknown event kinds (e.g. from a newer host) are ignored */
   case 'priv':applyPriv(d);break;
-  case 'died':if(at(G.agents,d.killer)){closeMG();resetJoy();G.deathFx={t:2.8,killer:at(G.agents,d.killer)};SFX.kill();}break;
+  case 'died':if(G.agents&&G.player){G.diedSeen=true;closeMG();resetJoy();const k=at(G.agents,d.killer)||null;if(G.mode==='meeting')G.deathNote={killer:k};else G.deathFx={t:2.8,killer:k};SFX.kill();}break;
   case 'killfx':if(G.agents){G.flash=0.45;G.fx.push({type:'slash',x:d.x,y:d.y-20,t:0.5});SFX.kill();}break;
   case 'shieldfx':if(G.agents){G.fx.push({type:'shield',x:d.x,y:d.y-24,t:0.7});SFX.bad();}break;
   case 'toast':if(G.agents)G.toast={t:2.5,text:String(d.text||'').slice(0,80)};break;
@@ -1724,22 +1729,24 @@ function applyPriv(d){if(!G.agents||!G.player)return;const p=G.player;p.imp=!!d.
  const old=p.tasks||[];p.tasks=(d.tasks||[]).map((r,i)=>reconcileTask(r[4]!=null?old.find(o=>o.uid!=null&&o.uid===r[4]):old[i],r));/* hosts on protocol 1 send no uid: keep the object at the same position */
  G.pKillCD=+d.kcd||0;G.pAbCD=+d.abCD||0;p.inVent=d.inVent==null?null:d.inVent;p.ventT=+d.ventT||0;G.ptrack=d.ptrack==null?null:d.ptrack;G.ptrackT=+d.ptrackT||0;p.meetingsLeft=d.meetingsLeft;G.buttonUsed=!!d.bellUsed;G.sabCD=+d.sabCD||0;
  for(const a of G.agents){a.shieldT=(d.shields||[]).includes(a.id)?30:0;a.shieldBy=p.role==='guardian'&&a.shieldT?p.id:null;}G.deaths=(d.deaths||[]).map(x=>({victim:x[0],t:x[1]}));G.engCount=d.engCount||0;G.roleList=d.roleList||[];}
-function applySnap(sn){if(!G.agents||!G.player)return;const prev=G.mode;const p=G.player;
+function applySnap(sn){if(!G.agents||!G.player)return;const prev=G.mode;const p=G.player;const wasAlive=p.alive;
  if(G.mode!=='end')G.mode=sn.m;G.t=sn.t;
  (sn.a||[]).forEach((r,i)=>{const a=G.agents[i];if(!a)return;if(!Array.isArray(r)){if(!a.isPlayer)a.netHidden=true;return;}if(a.netHidden){a.netHidden=false;a.x=r[0];a.y=r[1];}const [x,y,f,mv,al,iv,vs]=r;a.tx=x;a.ty=y;a.alive=!!al;if(!a.isPlayer)a.vis=vs?'scan':null;/* own vis is local intent: adopting the host echo re-sent 'scan' after the scan closed (stuck halo) */
   if(a.isPlayer){if(a.netInit==null||prev!==sn.m||dist(a.x,a.y,x,y)>70||p.inVent!=null||G.mg){a.x=x;a.y=y;a.netInit=1;}else{a.x+=(x-a.x)*0.12;a.y+=(y-a.y)*0.12;}}
   else{a.face=f;a.moving=!!mv;a.inVent=iv?1:null;if(prev!==sn.m||dist(a.x,a.y,x,y)>160){a.x=x;a.y=y;}}});
+ /* own death without a 'died' message (lost or reordered): still tell the player; an ejection happens inside a meeting and is shown there */
+ if(wasAlive&&!p.alive&&prev!=='meeting'&&!G.diedSeen){G.diedSeen=true;closeMG();resetJoy();if(sn.m==='meeting')G.deathNote={killer:null};else G.deathFx={t:2.8,killer:null};}
  G.bodies=(sn.b||[]).map(b=>({id:b[0],x:b[1],y:b[2],col:G.agents[b[0]]?G.agents[b[0]].col:'#ccc',reported:!!b[3]}));
  if(sn.gc!==undefined){const ng=(sn.gc||[]).map(r=>({who:r[0],text:r[1]}));if(ng.length>(G.gch||[]).length&&G.player&&!G.player.alive&&!G.gcOpen)SND.play('chat');G.gch=ng;}
  G.camsOn=!!sn.cw;G.tasksDone=sn.td||0;G.tasksTotal=sn.tt||1;G.buttonCD=sn.bc||0;G.shots=(sn.sh||[]).map(q=>({x:q[0],y:q[1],side:q[2],t:q[3]}));for(const v of VENTS)if((sn.vo||[]).includes(v.id)){if(v.open<=0&&canSee(p,{x:v.x,y:v.y,inVent:null}))SND.play('vent');v.open=Math.max(v.open,0.3);}
  if(sn.sab){if(!G.sab||G.sab.type!==sn.sab.ty){SND.play('sabStart');G.sab={type:sn.sab.ty,pts:makeSabPts(sn.sab.ty),code:'',playerHold:-1,held:[false,false],t:45};G.alarmT=0;}const S=G.sab;S.t=sn.sab.t;S.code=String(sn.sab.c||'');(sn.sab.f||[]).forEach((f,i)=>{if(S.pts[i])S.pts[i].fixed=!!f;});S.held=(sn.sab.h||[]).map(Boolean);}
  else if(G.sab){G.sab=null;}
- if(sn.m==='meeting'&&sn.M){const m=sn.M;if(prev!=='meeting'||!G.M){closeMG();resetJoy();G.mapOpen=false;G.deathFx=null;SND.play(m.kind==='body'?'report':'button');MUSIC.duck(true);G.M={kind:m.kind,caller:G.agents[m.c]||G.player,body:m.bd>=0?{id:m.bd}:null,phase:m.ph,t:m.t,lines:[],shown:0,votes:{},voteT:{},sel:null,timer:0,scroll:0,chips:0,picker:null,showChat:false,res:null,claims:[],alibi:{}};SFX.siren();}
+ if(sn.m==='meeting'&&sn.M){const m=sn.M;if(prev!=='meeting'||!G.M){closeMG();resetJoy();G.mapOpen=false;noteOwnDeath();SND.play(m.kind==='body'?'report':'button');MUSIC.duck(true);G.M={kind:m.kind,caller:G.agents[m.c]||G.player,body:m.bd>=0?{id:m.bd}:null,phase:m.ph,t:m.t,lines:[],shown:0,votes:{},voteT:{},sel:null,timer:0,scroll:0,chips:0,picker:null,showChat:false,res:null,claims:[],alibi:{}};SFX.siren();}
   const M=G.M;const oldPh=M.phase;M.phase=m.ph;M.t=m.t;M.dtimer=m.dt;M.timer=m.vt;M.remoteComp=!!m.cp;M.ready={};(m.rd||[]).forEach(id=>M.ready[id]=1);
   if(oldPh!==M.phase){M.sel=null;M.picker=null;if(M.phase!=='discuss')M.asked=0;if(M.phase==='results'||M.phase==='eject'){if(M.phase==='results'){M.chatOpen=false;if(document.activeElement===CI)CI.blur();}act({a:'seen',ph:M.phase});}}
   const nl=(m.ln||[]).map(r=>({who:r[0],text:r[1],vid:r[2]<0?undefined:r[2],ghost:r[3]===1}));if(nl.length>M.shown&&M.shown>0&&!M.chatOpen)SND.play('chat');M.lines=nl;M.shown=nl.length;
   M.voteT=m.vT||{};G.aiStatus=m.ai||'off';if(m.res){M.res={tv:m.res.tv||[],ej:m.res.ej,why:m.res.why,conf:!!m.res.conf,ejImp:m.res.conf?m.res.ejImp:null,left:m.res.left,cnt:{},skip:0};}else{const mine=M.votes[p.id];M.votes={};(m.vd||[]).forEach(id=>M.votes[id]=true);if(mine!==undefined&&M.votes[p.id]===undefined&&M.phase==='vote')M.votes[p.id]=mine;M.res=null;}}
- if(prev==='meeting'&&sn.m==='play'){MUSIC.duck(false);G.M=null;CI.value='';CI.blur();G.cam.x=p.x;G.cam.y=p.y;}
+ if(prev==='meeting'&&sn.m==='play'){MUSIC.duck(false);G.M=null;G.deathNote=null;CI.value='';CI.blur();G.cam.x=p.x;G.cam.y=p.y;}
  if(sn.end&&!G.end){G.mode='end';closeMG();for(const a of G.agents)a.imp=false;(sn.end.imps||[]).forEach(id=>{if(G.agents[id])G.agents[id].imp=true;});(sn.end.roles||[]).forEach(r=>{if(G.agents[r[0]])G.agents[r[0]].role=r[1];});G.end={win:!!sn.end.win,why:String(sn.end.why||''),t:0,pwin:(!!sn.end.win)!==p.imp};MUSIC.duck(false);SND.play(G.end.pwin?'win':'lose');}}
 function clientUpdate(dt){G.rt+=dt;if(!G.agents||!G.player)return;const p=G.player;
  for(const a of G.agents){if(!a||a.isPlayer)continue;if(a.tx!=null){const k=Math.min(1,dt*10);a.x+=(a.tx-a.x)*k;a.y+=(a.ty-a.y)*k;}a.walk+=a.moving?dt*11:dt;}
