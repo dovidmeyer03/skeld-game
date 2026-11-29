@@ -6,7 +6,7 @@ const long = (k, who) => `Message ${k}: ${who ? who + ', ' : ''}I was in ${rooms
 const mem = [];
 mem.push('You SAW Red kill Cyan in Med Lab (this round).', 'You saw Blue come out of a vent in Cargo Bay (this round).', 'You watched Green do a visual task in Med Lab (this round): they are crew.', 'This round you saw Pink in a different place than what they claimed. It might be a lie, or a mix-up.', 'You were in Records around that time.', 'You last saw Cyan in Med Lab.');
 for (let r = 1; r <= 3; r++) mem.push(`In meeting ${r} you voted for ${T12[r]}; ${T12[r]} was not ejected.`);
-for (let k = 0; k < 14; k++) mem.push(`In meeting ${1 + (k % 3)}, ${T12[k % 12]} said: "I saw ${T12[(k + 4) % 12]} near ${rooms[k % 6]} and they were acting strange around the vent."`);
+for (let k = 0; k < 14; k++) mem.push(`In meeting ${1 + (k % 3)}, ${T12[k % 12]} said: "I saw ${T12[(k + 4) % 12]} near ${rooms[k % 6]} and they were acting strange around the vent (${k})."`); // unique lines
 mem.push('Public history (a clue, not proof): Orange defended Yellow in 2 previous meetings.', 'Meeting 3 outcome: nobody was ejected (skipped, 6 skip votes).');
 for (let k = 0; k < 10; k++) mem.push(k % 2 ? `You glimpsed ${T12[(k + 2) % 12]} in passing in the hall by ${rooms[k % 6]} about ${10 + k * 7}s before the meeting - they may have only been walking through.` : `You saw ${T12[(k + 5) % 12]} in ${rooms[k % 6]} about ${12 + k * 6}s before the meeting.`);
 const chat = []; for (let k = 0; k < 30; k++) chat.push({ speaker: T12[k % 12], text: long(k, k % 7 === 0 ? 'Lime' : '') });

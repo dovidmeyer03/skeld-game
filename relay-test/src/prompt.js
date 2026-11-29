@@ -11,9 +11,9 @@ const ROLE = {
 };
 
 const PHASE = {
-  discussion: 'MEETING, DISCUSSION. Keys: "say": 1-2 sentences you say to the group now; required, never empty. Share your strongest evidence (who, where), or answer an accusation against you, or ask one named player a pointed question. "beliefs": for each player your evidence or the chat involves, "suspect", "trust" or "unsure". "vote": null, or the name you intend to vote for. "plan": one short sentence. "act": null.',
-  voting: 'MEETING, VOTING. Keys: "vote": required; a name you marked "suspect" in beliefs, or "skip" if nobody is clearly suspicious. "say": one short line giving the reason for your vote. "beliefs": for each player your evidence or the chat involves, "suspect", "trust" or "unsure". "plan": one short sentence. "act": null.',
-  play: 'NOT IN A MEETING: nobody hears you. Keys: "act": required; exactly one id from OPTIONS. "say": "". "vote": null. "beliefs": your current view of players involved, "suspect", "trust" or "unsure". "plan": one short sentence.'
+  discussion: 'MEETING, DISCUSSION. Keys: "say": 1-2 sentences you say to the group now; required, never empty. Share your strongest evidence (who, where), or answer an accusation against you, or ask one named player a pointed question. If anyone addressed you directly (a question about what you did, an accusation, even small talk or a compliment), answer them briefly and naturally, like a person, in the same breath as your evidence; stay within 200 characters. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "vote": null, or the name you intend to vote for. "plan": one short sentence. "act": null.',
+  voting: 'MEETING, VOTING. Keys: "vote": required; a name you marked "suspect" in beliefs, or "skip" if nobody is clearly suspicious. "say": one short line giving the reason for your vote. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "plan": one short sentence. "act": null.',
+  play: 'NOT IN A MEETING: nobody hears you. Keys: "act": required; exactly one id from OPTIONS. "say": "". "vote": null. "beliefs": your view of players your evidence or the chat involves, one per player at most: "suspect", "trust" or "unsure". "plan": one short sentence.'
 };
 
 export function buildSystem(req) {
@@ -56,7 +56,7 @@ export function evidenceClass(x) {
 }
 
 // Fit system + rendered brief under cap characters. Lowest-value material goes first, always with a visible marker:
-//  1 chat older than the newest 8 that does not mention this bot   5 chat down to the newest 4
+//  1 chat older than the newest 8 that does not mention this bot   5 chat down to the newest 4, still sparing lines naming the bot
 //  2 public notes, oldest first                                     6 sightings ("You saw"), oldest first
 //  3 glimpses, oldest first                                         7 own vote records, then other notes, oldest first
 //  4 long chat lines (except the newest 3) shortened to 140 chars   8 chat down to the newest 1
@@ -81,7 +81,7 @@ export function fitMessages(req, cap) {
   if (!fits()) dropEv(['public'], 'public');
   if (!fits()) dropEv(['glimpse'], 'sightings');
   if (!fits()) { for (let n = 0; n < chat.length - 3 && !fits(); n++) { const c = chat[n].c; if (c.text.length > 140) { chat[n] = { c: { speaker: c.speaker, text: c.text.slice(0, 140).replace(/\s+\S*$/, '') + ' …[shortened]' }, i: chat[n].i, short: true }; om.shortened = chat.filter(x => x.short).length; } } }
-  if (!fits()) dropChat(4, false);
+  if (!fits()) dropChat(4, true); // still sparing messages that name the bot (it must answer people who address it)
   if (!fits()) dropEv(['sight'], 'sightings');
   if (!fits()) dropEv(['vote'], 'votes');
   if (!fits()) dropEv(['other'], 'other');

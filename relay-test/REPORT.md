@@ -2,7 +2,7 @@
 
 No provider calls, deploys or credentials were used for anything in this report. Offline fixtures **cannot prove live behavior**: they prove what the worker sends to the model and what it accepts or rejects. The model's behavior needs a future live test.
 
-Run `node test/run.js` (Node 18+; `fetch` is replaced by a blocker, so any network attempt fails). It has 217 checks: the 191 below plus 20 provider-routing/deadline/override/budget checks and 6 more busy/worker checks. `node test/chain.js` (Playwright + git; network blocked) runs the game's real builders end to end (18 checks). `node test/smoke_live.js` rehearses the 5-scenario live smoke test offline.
+Run `node test/run.js` (Node 18+; `fetch` is replaced by a blocker, so any network attempt fails). It has 218 checks: the 191 below plus 20 provider-routing/deadline/override/budget checks, 6 more busy/worker checks and 1 more beliefs-count fixture. `node test/chain.js` (Playwright + git; network blocked) runs the game's real builders end to end (18 checks). `node test/smoke_live.js` rehearses the 5-scenario live smoke test offline.
 
 | Suite | Checks |
 |---|---|
@@ -26,7 +26,33 @@ Of the earlier 138 checks:
 | 1 | 5/5 `502 bad_model_output` | The old worker read only a string `response` |
 | 2 | 5/5 `200` via `"object"` | Workers AI returns an already-parsed object for this model, which fully explains retest 1. Every turn was schema-valid but empty: `say:""`, `vote:null`, `beliefs:{}`, `act:null`; `plan` empty or generic |
 
-## Why the turns were empty (ranked, with evidence)
+## Live 8B vs 70B compare, run 1 (10 calls), and the beliefs-count fix
+
+**Run 1:** 2 of 10 valid turns (70B: false accusation, saboteur deflect).
+
+**The 8 rejections:**
+- **All 8 failed one check:** `schema:beliefs_count`. The checker capped beliefs at 6 (`LIMITS.beliefs`).
+- **The prompt never stated a limit.** It asked for a belief "for each player your evidence or the chat involves", so a model following it faithfully could list 7–9 players.
+- **Correction:** an earlier summary said the prompt asked for at most 3. That was wrong; the per-phase prompt rewrite had dropped that line.
+- **What we don't know:** checks run in order, and parsing, fields, `say` and `vote` passed for those 8 replies. `plan`/`act` and the behavior rules were never reached, and rejected text is discarded by design. So nothing can be said about whether those turns were otherwise sound.
+
+**Fix (round two):**
+- **Checker:** beliefs are capped at one per listed player (`bk.length > targets.length` → `schema:beliefs_count`). Per-entry checks are unchanged: every key must be a target, and every value `suspect`, `trust` or `unsure`.
+- **Prompt:** all three phase lines now state the real contract: "one per player at most".
+- **New requirement (Dovid):** the discussion line now says that anyone who addresses the bot directly (a question, an accusation, small talk, a compliment) gets a brief, natural answer in the same breath as its evidence, within 200 characters.
+
+**Fitting change:** the longer system prompt leaves less room, so step 5 of the fitting (chat down to the newest 4) now still spares lines that name the bot. Only the last step can drop those.
+
+**Tests:**
+- The fixture "7 beliefs over 7 targets" is now accepted.
+- A new fixture, 8 over 7, is rejected.
+
+**Probe scenarios in `smoke_live.js`:**
+- **`false_accusation`:** the accuser asks "<bot>, why were you following me?".
+- **`vent_sighting`:** ends with an off-topic "<bot>, nice outfit by the way.".
+- **Offline check:** the offline modes print the game-packed chat for both and verify the addressed line survives `aiBody`/`packBody` and the worker's fitting. Both survive: 15–17 chat lines, nothing left out.
+
+
 
 > **Scope of this finding.** The five passive live turns answered an **invalid hand-written payload**: no identity (`botId: 3`), no role, and movement options inside a meeting. They do **not** show that the game's real bots are passive, and they say **nothing about game readiness**. The real game payload has not been sent to a live model yet. Do not generalize these five turns.
 

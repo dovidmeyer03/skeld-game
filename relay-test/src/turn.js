@@ -7,7 +7,8 @@
 // Nothing is ever repaired or invented: a truncated object, a missing field or a name the request did not
 // offer is a rejection. Rejections carry a reason code and shape facts only, never the model's text.
 
-export const LIMITS = { say: 200, plan: 160, beliefs: 6, raw: 20000 };
+// beliefs: no fixed cap; at most one per listed target (see validateTurn), which is what the prompt states.
+export const LIMITS = { say: 200, plan: 160, raw: 20000 };
 export const BELIEF_VALUES = ['trust', 'suspect', 'unsure'];
 export const FIELDS = ['say', 'vote', 'beliefs', 'plan', 'act'];
 
@@ -90,7 +91,8 @@ export function validateTurn(obj, req) {
   const b = obj.beliefs;
   if (!isPlain(b)) return { ok: false, reason: 'schema:beliefs' };
   const bk = Object.keys(b);
-  if (bk.length > LIMITS.beliefs) return { ok: false, reason: 'schema:beliefs_count' };
+  // one belief per real player at most (parsed JSON objects cannot hold duplicate keys); entries checked below
+  if (bk.length > targets.length) return { ok: false, reason: 'schema:beliefs_count' };
   for (const k of bk) if (!targets.includes(k) || !BELIEF_VALUES.includes(b[k])) return { ok: false, reason: 'schema:beliefs_entry' };
 
   if (!okText(obj.plan, LIMITS.plan)) return { ok: false, reason: 'schema:plan' };

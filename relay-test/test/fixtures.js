@@ -54,7 +54,8 @@ export const FIXTURES = [
   { name: 'beliefs null', raw: j(Object.assign({}, GOOD, { beliefs: null })), req: REQ, expect: 'schema:beliefs' },
   { name: 'belief about an unknown player', raw: j(Object.assign({}, GOOD, { beliefs: { Purple: 'suspect' } })), req: REQ, expect: 'schema:beliefs_entry' },
   { name: 'belief with a free-text value', raw: j(Object.assign({}, GOOD, { beliefs: { Red: 'very sus' } })), req: REQ, expect: 'schema:beliefs_entry' },
-  { name: 'too many beliefs', raw: j(Object.assign({}, GOOD, { beliefs: Object.fromEntries([...Array(7)].map((_, i) => ['P' + i, 'unsure'])) })), req: Object.assign({}, REQ, { targets: [...Array(7)].map((_, i) => 'P' + i) }), expect: 'schema:beliefs_count' },
+  { name: 'one belief per player (7 over 7 targets)', raw: j(Object.assign({}, GOOD, { beliefs: Object.fromEntries([...Array(7)].map((_, i) => ['P' + i, 'unsure'])) })), req: Object.assign({}, REQ, { targets: [...Array(7)].map((_, i) => 'P' + i) }), expect: 'accept' }, // 7 beliefs over 7 targets: one per player, all valid
+  { name: 'more beliefs than players', raw: j(Object.assign({}, GOOD, { beliefs: Object.fromEntries([...Array(8)].map((_, i) => ['P' + i, 'unsure'])) })), req: Object.assign({}, REQ, { targets: [...Array(7)].map((_, i) => 'P' + i) }), expect: 'schema:beliefs_count' }, // 8 keys over 7 targets
   { name: 'plan as object', raw: j(Object.assign({}, GOOD, { plan: { next: 'tasks' } })), req: REQ, expect: 'schema:plan' },
   { name: 'act not in options (invented)', raw: j(Object.assign({}, GOOD, { act: 'kill:Red' })), req: REQ_OPTS, expect: 'schema:act' },
   { name: 'act given but no options offered', raw: j(Object.assign({}, GOOD, { act: 'wander' })), req: REQ, expect: 'schema:act' },

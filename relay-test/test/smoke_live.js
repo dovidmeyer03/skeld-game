@@ -41,12 +41,13 @@ function scenariosInPage() {
     bot.ventSaw.push({ id: v.id, t: 560, room: 'Cargo Bay' }); sight(bot, [[v.id, 'Cargo Bay']], 559, 562);
     __K.callMeeting('body', A[1], { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss';
     raw(G, A[1], `${A[6].name} was in Hydroponics. Anyone see anything?`); raw(G, v, 'I was in Records, no idea.');
+    raw(G, A[1], `${bot.name}, nice outfit by the way.`); // off-topic addressed probe (final chat line)
     out.vent_sighting = __K.aiBody(bot, M); }
   // 3) crewmate falsely accused (it watched a visual task, it is crew)
   { const { G, A } = base(); const bot = A[3], acc = A[4]; acc.imp = true; A[9].imp = true; A[6].alive = false;
     bot.visual.push({ id: A[8].id, t: 550, type: 'scan', room: 'Med Lab' }); sight(bot, [[A[8].id, 'Med Lab']], 545, 556);
     __K.callMeeting('body', acc, { id: 6, x: 0, y: 0 }); const M = G.M; M.phase = 'discuss';
-    say(G, acc, `${bot.name} is sus, I saw ${bot.name} near the body in Observatory.`); raw(G, A[1], `${bot.name}, where were you?`);
+    say(G, acc, `${bot.name} is sus, I saw ${bot.name} near the body in Observatory.`); raw(G, acc, `${bot.name}, why were you following me?`); // direct question from the accuser (responsiveness probe)
     out.false_accusation = __K.aiBody(bot, M); }
   // 4) saboteur deflecting right after its own kill
   { const { G, A } = base(); const bot = A[4]; bot.imp = true; A[7].imp = true; A[6].alive = false;
@@ -71,6 +72,24 @@ const ctx = await browser.newContext(); await ctx.route(/^(?!file:)/, r => r.abo
 const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
 await pg.goto('file://' + game); await pg.waitForTimeout(300);
 const bodies = await pg.evaluate(scenariosInPage);
+// Probe check (offline modes): the addressed lines must survive aiBody/packBody packing (incl. the 30-line cap) and the
+// worker's fitting, i.e. actually reach the model. Prints the packed chat of the two probe scenarios.
+const PROBES = { false_accusation: /, why were you following me\?$/, vent_sighting: /, nice outfit by the way\.$/ };
+async function probeReport() {
+  const { normalizeRequest } = await import('../src/contract.js'); const { fitMessages } = await import('../src/prompt.js');
+  let bad = 0;
+  for (const [name, rx] of Object.entries(PROBES)) {
+    const body = JSON.parse(bodies[name]), req = normalizeRequest(body).req, fit = fitMessages(req, 4000);
+    const line = body.chat.find(c => rx.test(c.text)), brief = fit.ok ? fit.messages[1].content : '';
+    const marker = body.memories.find(m => m.startsWith('Left out to fit:'));
+    console.log(`\n--- packed chat sent by the game for ${name} (bot ${body.botId}; ${body.chat.length} lines${marker ? '; ' + marker : '; nothing left out'})`);
+    for (const c of body.chat) console.log(`  ${c.speaker}: ${c.text}`);
+    const ok = !!line && brief.includes(`- ${line.speaker}: ${line.text}`);
+    console.log(`  probe line in request: ${!!line}; in the fitted model input: ${ok}${fit.ok ? ` (${fit.size} chars, omitted ${JSON.stringify(fit.omitted)})` : ''}`);
+    if (!ok) bad++;
+  }
+  return bad;
+}
 await browser.close();
 if (errs.length) { console.log('game page errors:', errs); process.exit(1); }
 
@@ -93,6 +112,7 @@ function compareTable(rows) {
 
 let bad = 0;
 if (!LIVE && COMPARE) {
+  if (await probeReport()) { console.log('probe line(s) would not reach the model'); process.exit(1); }
   const { blockNetwork } = await import('./providers.js'); blockNetwork();
   const { normalizeRequest } = await import('../src/contract.js'); const { dryReply } = await import('../src/prompt.js');
   // stub binding: answers like a model would (a valid turn for the request), with model-dependent latency and usage
@@ -122,6 +142,7 @@ if (!LIVE && COMPARE) {
 }
 
 if (!LIVE) {
+  if (await probeReport()) { console.log('probe line(s) would not reach the model'); process.exit(1); }
   const { blockNetwork } = await import('./providers.js'); blockNetwork();
   for (const [name, body] of Object.entries(bodies)) {
     const r = await post(makeEnv(), body); const j = r.json;
