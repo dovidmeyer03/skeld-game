@@ -70,7 +70,14 @@ async function worldChecks(){console.log('World: labels, respawn, movement, arro
   return out;});
  ok('name labels never overlap (200 random piles)',r.labelOverlap===0,'overlaps '+r.labelOverlap);ok('alert marker sits above its label and clear of other labels',r.markerBad===0,'bad '+r.markerBad);
  ok('respawn seats standable and >= SEAT_MIN apart (4/6/8/10 players)',r.seats.every(Boolean),JSON.stringify(r.seats));ok('steering south from the respawn seat passes the bell',r.wedge>90,'moved '+r.wedge+' px');
- await p.context().close();}
+ await p.context().close();
+ // regression: player overlapping the Security camera desk at (340,520) holding left (real key events, ~1.5 s)
+ {const q=await page(1280,720);await q.evaluate(()=>{__K.newGame({imp:false});G.mode='play';G.t=20;G.killCD=1e9;G.sabCD=1e9;for(const a of G.agents)if(!a.isPlayer){a.x=100;a.y=100;}G.player.x=340;G.player.y=520;});
+  const ok0=await q.evaluate(()=>!canStand(340,520,11));await q.keyboard.down('a');await q.waitForTimeout(1500);await q.keyboard.up('a');
+  const e=await q.evaluate(()=>({x:G.player.x,y:G.player.y,st:canStand(G.player.x,G.player.y,11),m:G.mode}));
+  ok('desk wedge: from (340,520) holding left for 1.5 s the player moves and ends standable',ok0&&e.m==='play'&&e.st&&340-e.x>40,JSON.stringify(e));
+  const em=await q.evaluate(()=>{let n=0,bad=0;for(let k=0;k<4000&&n<300;k++){const x=Math.random()*WW,y=Math.random()*WH;if(canStand(x,y,11)||![[0,12],[0,-12],[12,0],[-12,0]].some(d=>canStand(x+d[0],y+d[1],11)))continue;n++;const a={x,y},t=Math.random()*TAU;for(let i=0;i<90;i++)slideStep(a,Math.cos(t)*PSPD/60,Math.sin(t)*PSPD/60);if(!canStand(a.x,a.y,11))bad++;}return [n,bad];});
+  ok('any start overlapping an obstacle steps out to a standable spot (300 random)',em[0]>=100&&em[1]===0,JSON.stringify(em));await q.context().close();}}
 
 async function botChecks(){console.log('Bots: crisis duty, votes, ghost chat (C D F)');const p=await page(390,844);
  const r=await p.evaluate(()=>{const out={};

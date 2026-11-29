@@ -1218,16 +1218,21 @@ function movePlayer(dt){const p=G.player;
  if(!G.mg&&!G.deathFx&&p.inVent==null){let vx=JOY.vx,vy=JOY.vy;if(held('left'))vx-=1;if(held('right'))vx+=1;if(held('up'))vy-=1;if(held('down'))vy+=1;const m=Math.hypot(vx,vy);if(m>1){vx/=m;vy/=m;}
   const sp=(p.alive?PSPD:PSPD*1.15)*dt;p.moving=m>0.05;if(p.moving){const nx=p.x+vx*sp,ny=p.y+vy*sp;if(!p.alive){p.x=clamp(nx,10,WW-10);p.y=clamp(ny,20,WH-10);}else slideStep(p,vx*sp,vy*sp);if(Math.abs(vx)>0.1)p.face=vx>0?1:-1;p.walk+=dt*11*Math.max(0.5,m);}else p.walk+=dt;return{vx,vy};}
  p.moving=false;return{vx:0,vy:0};}
-/* One step of steered movement. Axis-by-axis movement slides along straight walls, but against a round obstacle (the Mess
- Hall bell, the round tables) pushing straight at it made no progress at all: the player was wedged. When the axis moves
- give less than half the intended progress, step along the nearest deflected heading that is free instead (same side as
- last time, so it does not jitter between sides). */
+/* One step of steered movement.
+ - Free to move: straight; else axis by axis (slides along straight walls).
+ - Axis moves give under half the intended progress (round obstacle such as the bell or tables, or a corner): try
+   deflected headings up to a pure perpendicular slide. Probes use the FULL step length; shortened probes could be
+   shorter than the depth needed to clear an edge and made zero progress forever.
+ - Already overlapping an obstacle (net correction, teleport, vent exit): no probe from inside can reach a standable
+   spot, so step out to the nearest free spot instead, preferring the steering direction. */
+function unstickTarget(x0,y0,ux,uy){for(let r=1;r<=24;r++){let best=null,bd=-2;for(let i=0;i<24;i++){const q=i/24*TAU,cx=Math.cos(q),cy=Math.sin(q),x=x0+cx*r,y=y0+cy*r;if(!canStand(x,y,11))continue;const d=cx*ux+cy*uy;if(d>bd){bd=d;best={x,y,r};}}if(best)return best;}return null;}
 function slideStep(a,dx,dy){const x0=a.x,y0=a.y,L=Math.hypot(dx,dy);if(L<1e-6)return;
  if(canStand(x0+dx,y0+dy,11)){a.x=x0+dx;a.y=y0+dy;return;}
+ if(!canStand(x0,y0,11)){const t=unstickTarget(x0,y0,dx/L,dy/L);if(t){const k=Math.min(1,Math.max(L,1.5)/t.r);a.x=x0+(t.x-x0)*k;a.y=y0+(t.y-y0)*k;}return;}
  if(dx&&canStand(x0+dx,y0,11))a.x=x0+dx;if(dy&&canStand(a.x,y0+dy,11))a.y=y0+dy;
  if(Math.hypot(a.x-x0,a.y-y0)>=L*0.5)return;
  const ang=Math.atan2(dy,dx),sg=a.slideSg||1;
- for(const d of [0.45,0.8,1.15,1.45])for(const s of [sg,-sg]){const q=ang+d*s,l=L*Math.max(0.5,Math.cos(d)),nx=x0+Math.cos(q)*l,ny=y0+Math.sin(q)*l;
+ for(const d of [0.45,0.8,1.15,1.45,Math.PI/2])for(const s of [sg,-sg]){const q=ang+d*s,nx=x0+Math.cos(q)*L,ny=y0+Math.sin(q)*L;
   if(canStand(nx,ny,11)&&Math.hypot(nx-x0,ny-y0)>Math.hypot(a.x-x0,a.y-y0)){a.x=nx;a.y=ny;a.slideSg=s;return;}}}
 function updateCore(dt){G.rt+=dt;
  if(G.mode==='reveal'){G.revealT+=dt;if(G.revealT>4)G.mode='play';return;}
