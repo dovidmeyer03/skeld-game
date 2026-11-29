@@ -461,7 +461,16 @@ function newGame(opt){
  G.cam.x=G.player.x;G.cam.y=G.player.y;SND.play('start');if(!opt.mp)aiSoloRoom();
 }
 function taskPanelPref(){try{const v=localStorage.getItem('kestrel_tasks_open');if(v!=null)return v==='1';}catch(_){}return Math.min(W,H)>=500;}
-function seatAll(){const alive=G.agents;const n=alive.length;alive.forEach((a,i)=>{const ang=i/n*TAU-Math.PI/2;let x=BELL.x+Math.cos(ang)*62,y=BELL.y+Math.sin(ang)*62;if(!canStand(x,y,11)){const s=snap(x,y);x=s.x;y=s.y;}a.x=x;a.y=y;a.path=[];a.cur=null;a.wait=0;a.moving=false;a.inVent=null;a.vis=null;a.face=Math.cos(ang)>0?-1:1;});}
+/* Respawn ring around the bell after a meeting (and at the start). The ring is sized so neighbours stand ~44 px apart and
+ each seat is nudged along/off the ring until it is at least SEAT_MIN from every earlier seat. */
+const SEAT_MIN=36;
+function seatSpots(n){const R=Math.max(62,n*44/TAU),out=[];
+ for(let i=0;i<n;i++){const base=i/n*TAU-Math.PI/2;let best=null;
+  outer:for(const r of [R,R+24,R-12,R+48])for(const da of [0,0.14,-0.14,0.28,-0.28]){const ang=base+da;let x=BELL.x+Math.cos(ang)*r,y=BELL.y+Math.sin(ang)*r;if(!canStand(x,y,11)){const s=snap(x,y);x=s.x;y=s.y;}
+   const md=out.reduce((m,u)=>Math.min(m,dist(x,y,u.x,u.y)),1e9);if(!best||md>best.md)best={x,y,md,ang:base};if(md>=SEAT_MIN)break outer;}
+  out.push(best);}
+ return out;}
+function seatAll(){const A=G.agents;const S=seatSpots(A.length);A.forEach((a,i)=>{const q=S[i];a.x=q.x;a.y=q.y;a.path=[];a.cur=null;a.wait=0;a.moving=false;a.inVent=null;a.vis=null;a.face=Math.cos(q.ang)>0?-1:1;});}
 
 // ================= INPUT =================
 const JOY={id:null,bx:0,by:0,x:0,y:0,vx:0,vy:0};
@@ -1170,8 +1179,19 @@ function endGame(win,why){if(G.mode==='end')return;closeMG();resetJoy();G.mode='
 function update(dt){aiTick(dt);MUSIC.apply();if((G.menuOpen||KG.open)&&!NET.role&&(G.mode==='play'||G.mode==='meeting')){G.rt+=dt;return;}loungeHostTick(dt);if(G.mode==='lobby'){loungeUpdate(dt);netTick(dt);return;}if(isClient()){clientUpdate(dt);netTick(dt);return;}if(G.mode==='mpmenu'||G.mode==='lobby'||G.mode==='closed'||G.mode==='settings'){G.rt+=dt;netTick(dt);return;}updateCore(dt);netTick(dt);}
 function movePlayer(dt){const p=G.player;
  if(!G.mg&&!G.deathFx&&p.inVent==null){let vx=JOY.vx,vy=JOY.vy;if(held('left'))vx-=1;if(held('right'))vx+=1;if(held('up'))vy-=1;if(held('down'))vy+=1;const m=Math.hypot(vx,vy);if(m>1){vx/=m;vy/=m;}
-  const sp=(p.alive?PSPD:PSPD*1.15)*dt;p.moving=m>0.05;if(p.moving){const nx=p.x+vx*sp,ny=p.y+vy*sp;if(!p.alive){p.x=clamp(nx,10,WW-10);p.y=clamp(ny,20,WH-10);}else{if(canStand(nx,p.y,11))p.x=nx;if(canStand(p.x,ny,11))p.y=ny;}if(Math.abs(vx)>0.1)p.face=vx>0?1:-1;p.walk+=dt*11*Math.max(0.5,m);}else p.walk+=dt;return{vx,vy};}
+  const sp=(p.alive?PSPD:PSPD*1.15)*dt;p.moving=m>0.05;if(p.moving){const nx=p.x+vx*sp,ny=p.y+vy*sp;if(!p.alive){p.x=clamp(nx,10,WW-10);p.y=clamp(ny,20,WH-10);}else slideStep(p,vx*sp,vy*sp);if(Math.abs(vx)>0.1)p.face=vx>0?1:-1;p.walk+=dt*11*Math.max(0.5,m);}else p.walk+=dt;return{vx,vy};}
  p.moving=false;return{vx:0,vy:0};}
+/* One step of steered movement. Axis-by-axis movement slides along straight walls, but against a round obstacle (the Mess
+ Hall bell, the round tables) pushing straight at it made no progress at all: the player was wedged. When the axis moves
+ give less than half the intended progress, step along the nearest deflected heading that is free instead (same side as
+ last time, so it does not jitter between sides). */
+function slideStep(a,dx,dy){const x0=a.x,y0=a.y,L=Math.hypot(dx,dy);if(L<1e-6)return;
+ if(canStand(x0+dx,y0+dy,11)){a.x=x0+dx;a.y=y0+dy;return;}
+ if(dx&&canStand(x0+dx,y0,11))a.x=x0+dx;if(dy&&canStand(a.x,y0+dy,11))a.y=y0+dy;
+ if(Math.hypot(a.x-x0,a.y-y0)>=L*0.5)return;
+ const ang=Math.atan2(dy,dx),sg=a.slideSg||1;
+ for(const d of [0.45,0.8,1.15,1.45])for(const s of [sg,-sg]){const q=ang+d*s,l=L*Math.max(0.5,Math.cos(d)),nx=x0+Math.cos(q)*l,ny=y0+Math.sin(q)*l;
+  if(canStand(nx,ny,11)&&Math.hypot(nx-x0,ny-y0)>Math.hypot(a.x-x0,a.y-y0)){a.x=nx;a.y=ny;a.slideSg=s;return;}}}
 function updateCore(dt){G.rt+=dt;
  if(G.mode==='reveal'){G.revealT+=dt;if(G.revealT>4)G.mode='play';return;}
  if(G.mode==='meeting'){updateMeeting(dt);return;}
@@ -1257,11 +1277,11 @@ function drawWorld(){const c=ctx,Z=viewZ(),p=G.player,CAM=viewCam(),OV=overviewO
   if(p.role==='engineer'&&p.alive&&p.inVent==null){const v=nearVent(p);if(v&&G.pAbCD<=0){c.strokeStyle=`rgba(255,179,71,${0.5+0.5*pulse})`;c.lineWidth=3;rr(c,v.x-18,v.y-12,36,24,6);c.stroke();}}}
  // bodies & characters (visibility-limited)
  const list=[];
- for(const bd of G.bodies){const al=OV?1:seeAlpha(bd);if(al>0)list.push({y:bd.y,d:()=>{c.save();c.globalAlpha=al;drawBody(c,bd.x,bd.y,bd.col,SPR_K);c.restore();if(G.repT===bd&&al>0.5){c.strokeStyle=`rgba(255,70,70,${0.5+0.5*Math.sin(G.rt*8)})`;c.lineWidth=3;circ(c,bd.x,bd.y-3,17);c.stroke();markBang(c,bd.x,bd.y-22,'#ff4d4d');}}});}
- for(const a of G.agents){if(a.isPlayer)continue;if(!a.alive)continue;const al=OV?(a.netHidden?0:1):seeAlpha(a);if(al<=0)continue;list.push({y:a.y,d:()=>{let x=a.x,y=a.y;if(a.lunge>0){const t=1-a.lunge/0.22;x=a.lx+(a.x-a.lx)*t;y=a.ly+(a.y-a.ly)*t;}c.save();c.globalAlpha=al;visFx(c,a,x,y,0);drawSpacer(c,x,y,a.col,a.face,a.walk,a.moving,al,0,null,SPR_K);visFx(c,a,x,y,1);if(al>0.4)nameTag(c,a,x,y);c.restore();if(a.shieldT>0&&((p.role==='guardian'&&a.shieldBy===p.id)||(p.imp&&CFG.guaVisImp))){c.strokeStyle='rgba(217,168,255,.7)';c.lineWidth=2;circ(c,x,y-15,17);c.stroke();}if(al>0.5&&(G.killT===a||G.abT===a))markBang(c,x,y-45,G.killT===a?'#ff4d4d':ROLES[p.role]?ROLES[p.role].col:'#fff');if(p.imp&&a.imp){txt(c,'partner',x,y-50,9,'#ff7a7a','center',true,3);}}});}
+ for(const bd of G.bodies){const al=OV?1:seeAlpha(bd);if(al>0)list.push({y:bd.y,d:()=>{c.save();c.globalAlpha=al;drawBody(c,bd.x,bd.y,bd.col,SPR_K);c.restore();if(G.repT===bd&&al>0.5){c.strokeStyle=`rgba(255,70,70,${0.5+0.5*Math.sin(G.rt*8)})`;c.lineWidth=3;circ(c,bd.x,bd.y-3,17);c.stroke();markBang(c,bd.x,bd.y-22,'#ff4d4d');(G._ntObs||(G._ntObs=[])).push({x:bd.x-11,y:bd.y-39,w:22,h:30});}}});}
+ for(const a of G.agents){if(a.isPlayer)continue;if(!a.alive)continue;const al=OV?(a.netHidden?0:1):seeAlpha(a);if(al<=0)continue;list.push({y:a.y,d:()=>{let x=a.x,y=a.y;if(a.lunge>0){const t=1-a.lunge/0.22;x=a.lx+(a.x-a.lx)*t;y=a.ly+(a.y-a.ly)*t;}c.save();c.globalAlpha=al;visFx(c,a,x,y,0);drawSpacer(c,x,y,a.col,a.face,a.walk,a.moving,al,0,null,SPR_K);visFx(c,a,x,y,1);const nt=al>0.4?nameTag(c,a,x,y):null;c.restore();if(a.shieldT>0&&((p.role==='guardian'&&a.shieldBy===p.id)||(p.imp&&CFG.guaVisImp))){c.strokeStyle='rgba(217,168,255,.7)';c.lineWidth=2;circ(c,x,y-15,17);c.stroke();}const mk=al>0.5&&(G.killT===a||G.abT===a)?(G.killT===a?'#ff4d4d':ROLES[p.role]?ROLES[p.role].col:'#fff'):null,pt=p.imp&&a.imp;if(nt){nt.mark=mk;nt.partner=pt;}else{if(mk)markBang(c,x,y-60,mk);if(pt)txt(c,'partner',x,y-50,9,'#ff7a7a','center',true,3);}}});}
  if(!p.alive)for(const a of G.agents){if(a.isPlayer||a.alive||G.bodies.some(bd=>bd.id===a.id&&false))continue;if(dist(p.x,p.y,a.x,a.y)>pVis()+40)continue;list.push({y:a.y,d:()=>{drawSpacer(c,a.x,a.y,a.col,a.face,a.walk,a.moving,0.45,true,null,SPR_K);nameTag(c,a,a.x,a.y);}});}
  if(p.inVent==null)list.push({y:p.y,d:()=>{let x=p.x,y=p.y;if(p.lunge>0){p.lunge-=1/60;const t=1-Math.max(0,p.lunge)/0.22;x=p.lx+(p.x-p.lx)*t;y=p.ly+(p.y-p.ly)*t;}visFx(c,p,x,y,0);drawSpacer(c,x,y,p.col,p.face,p.walk,p.moving,p.alive?1:0.5,!p.alive,null,SPR_K);visFx(c,p,x,y,1);nameTag(c,p,x,y);}});
- G._lbl=[];list.sort((a,b)=>a.y-b.y);for(const o of list)o.d();
+ G._lbl=[];G._nt=[];list.sort((a,b)=>a.y-b.y);for(const o of list)o.d();flushNames(c);
  for(const f of G.fx){if(f.type==='shield'){c.strokeStyle=`rgba(217,168,255,${f.t*1.4})`;c.lineWidth=5;circ(c,f.x,f.y,24+(0.7-f.t)*50);c.stroke();}
   if(f.type==='slash'){c.strokeStyle=`rgba(255,255,255,${f.t*2})`;c.lineWidth=5;c.beginPath();c.moveTo(f.x-13,f.y-10);c.lineTo(f.x+13,f.y+10);c.stroke();circ(c,f.x,f.y,17*(1-f.t));c.stroke();}}
  c.restore();
@@ -1285,7 +1305,29 @@ function drawOverviewLabels(c,Z){const fs=Math.max(8,Math.round(10*Z*2.2));c.fon
  for(const q of L0){const sp=w2s(q.x,q.y-50);const tw=c.measureText(q.a.name).width+fs+4,r={x:sp.x-tw/2,y:sp.y-fs/2-2,w:tw,h:fs+4};if(placed.some(o=>r.x<o.x+o.w&&r.x+r.w>o.x&&r.y<o.y+o.h&&r.y+r.h>o.y))continue;placed.push(r);
   c.fillStyle='rgba(8,10,18,.72)';rr(c,r.x,r.y,r.w,r.h,4);c.fill();c.fillStyle=q.a.col;circ(c,r.x+fs/2+2,sp.y,fs*0.38);c.fill();c.strokeStyle='#000';c.lineWidth=1;c.stroke();c.textAlign='left';c.textBaseline='middle';c.fillStyle=q.a.isPlayer?'#fff':'#e8ecf4';c.fillText(q.a.name,r.x+fs+2,sp.y+0.5);}
  G._lbl=[];}
-function nameTag(c,a,x,y){if(overviewOn()){(G._lbl||(G._lbl=[])).push({a,x,y});return;}c.font='700 10px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;c.strokeStyle='rgba(0,0,0,.8)';c.strokeText(a.name,x,y-40);c.fillStyle=a.isPlayer?'#fff':'#e8ecf4';c.fillText(a.name,x,y-40);}
+function nameTag(c,a,x,y){if(overviewOn()){(G._lbl||(G._lbl=[])).push({a,x,y});return null;}const e={a,x,y,al:c.globalAlpha,mark:null,partner:false};(G._nt||(G._nt=[])).push(e);return e;}
+/* Name labels are laid out together after the characters: a label that would overlap one already placed (or a body's
+ report marker) is lifted one line, up to 3 lines (still colliding: dropped, except yours and a marked target); the alert marker and the 'partner' tag sit above the final label so
+ they never punch through text; labels whose screen box touches an action button (USE/REPORT/KILL/ability) are skipped. */
+const NT_H=12;
+function ntBoxes(){const s=UI.slots;if(!s||G.mode!=='play'||overviewOn())return[];return['use','report','kill','top'].map(k=>s[k]).filter(Boolean).map(b=>({x:b.x-b.r-4,y:b.y-b.r-4,w:2*b.r+8,h:2*b.r+8}));}
+function rectHit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+function layoutNames(L,obs,measure){const placed=obs.slice(),out=[];
+ const pri=e=>e.a.isPlayer?2:e.mark?1:0,ord=L.slice().sort((p,q)=>pri(q)-pri(p)||q.y-p.y||p.a.id-q.a.id);
+ for(const e of ord){const w=measure(e.a.name)+4;let ty=e.y-40,k=0;const box=t=>({x:e.x-w/2,y:t-NT_H/2,w,h:NT_H});
+  while(k<3&&placed.some(o=>rectHit(box(ty),o))){ty-=NT_H;k++;}
+  if(!pri(e)&&placed.some(o=>rectHit(box(ty),o)))continue;/* still colliding after 3 lifts: skip this label rather than overlap */
+  const r=box(ty);placed.push(r);let top=r.y;if(e.partner){top-=10;placed.push({x:e.x-18,y:top,w:36,h:10});}
+  if(e.mark){placed.push({x:e.x-10,y:top-28,w:20,h:28});}
+  out.push({e,ty,top,r});}
+ return out;}
+function flushNames(c){const L=G._nt||[],obs=G._ntObs||[];G._nt=[];G._ntObs=[];if(!L.length)return;
+ c.font='700 10px system-ui,sans-serif';const Z=viewZ(),C=viewCam(),btns=ntBoxes();
+ const toS=r=>({x:(r.x-C.x)*Z+W/2,y:(r.y-C.y)*Z+H/2,w:r.w*Z,h:r.h*Z});
+ for(const q of layoutNames(L,obs,t=>c.measureText(t).width)){const e=q.e,a=e.a;c.save();c.globalAlpha=e.al;
+  if(a.isPlayer||!btns.some(b=>rectHit(toS(q.r),b))){c.font='700 10px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;c.strokeStyle='rgba(0,0,0,.8)';c.strokeText(a.name,e.x,q.ty);c.fillStyle=a.isPlayer?'#fff':'#e8ecf4';c.fillText(a.name,e.x,q.ty);}
+  if(e.partner)txt(c,'partner',e.x,q.top+5,9,'#ff7a7a','center',true,3);
+  c.restore();if(e.mark)markBang(c,e.x,q.top-14,e.mark);}}
 function objective(){const p=G.player;if(p.imp)return null;// saboteurs get no task arrow (their tasks are fake)
  for(const bd of G.bodies)if(!bd.reported&&p.alive&&!p.imp&&playerSees(bd))return{x:bd.x,y:bd.y,col:'#ff5050'};let best=null,bd2=1e9;for(const t of p.tasks){if(t.done)continue;const s=curStation(t);const d=dist(p.x,p.y,s.x,s.y);if(d<bd2){bd2=d;best={x:s.x,y:s.y,col:'#c8ff3a'};}}return best;}
 function edgeArrow(wx,wy,col,big){const s=w2s(wx,wy);const m=big?40:36;if(s.x>m&&s.x<W-m&&s.y>m+60&&s.y<H-m)return;const cx=W/2,cy=H/2;const dx=s.x-cx,dy=s.y-cy;const tx=(W/2-m)/Math.abs(dx||1e-6),ty=(H/2-m)/Math.abs(dy||1e-6);const t=Math.min(tx,ty);const x=cx+dx*t,y=cy+dy*t;const a=Math.atan2(dy,dx);
@@ -1551,7 +1593,7 @@ function seatLeft(cid){const a=G.agents&&G.agents.find(q=>q.remote===cid);if(!a)
 function remoteUpdate(a,dt){if(!killPaused(a))a.kcd-=dt;a.abCD-=dt;if(a.ptrack!=null){a.ptrackT-=dt;if(a.ptrackT<=0){a.ptrack=null;a.abCD=CFG.trkCD;sendPriv(a);}}if(a.typing){a.typingT=(a.typingT||0)+dt;if(a.typingT>90)a.typing=false;}
  if(a.inVent!=null){a.moving=false;if(a.role==='engineer'&&!a.imp){a.ventT+=dt;if(CFG.engVentMax&&a.ventT>=CFG.engVentMax)remoteExitVent(a);}return;}
  const i=a.in||{vx:0,vy:0};let vx=i.vx,vy=i.vy;const m=Math.hypot(vx,vy);if(m>1){vx/=m;vy/=m;}a.moving=m>0.05;
- if(a.moving){const sp=(a.alive?PSPD:PSPD*1.15)*dt;const nx=a.x+vx*sp,ny=a.y+vy*sp;if(!a.alive){a.x=clamp(nx,10,WW-10);a.y=clamp(ny,20,WH-10);}else{if(canStand(nx,a.y,11))a.x=nx;if(canStand(a.x,ny,11))a.y=ny;}if(Math.abs(vx)>0.1)a.face=vx>0?1:-1;a.walk+=dt*11*Math.max(0.5,m);}else a.walk+=dt;}
+ if(a.moving){const sp=(a.alive?PSPD:PSPD*1.15)*dt;const nx=a.x+vx*sp,ny=a.y+vy*sp;if(!a.alive){a.x=clamp(nx,10,WW-10);a.y=clamp(ny,20,WH-10);}else slideStep(a,vx*sp,vy*sp);if(Math.abs(vx)>0.1)a.face=vx>0?1:-1;a.walk+=dt*11*Math.max(0.5,m);}else a.walk+=dt;}
 function remoteExitVent(a){if(a.inVent==null)return;const v=VENTS[a.inVent];a.inVent=null;ventWitness(a,v);if(a.role==='engineer'&&!a.imp)a.abCD=CFG.engVentCD;sendPriv(a);}
 function hostRecv(m){if(!NET.inGame){if(LG.me)loungeHostRecv(m);return;}if(!G.agents)return;const a=G.agents.find(q=>q.remote===m.from);if(!a)return;const d=(m.data&&typeof m.data==='object')?m.data:{};
  if(m.type==='input'){if(G.mode==='play')a.in={vx:clamp(+d.vx||0,-1,1),vy:clamp(+d.vy||0,-1,1)};return;}
