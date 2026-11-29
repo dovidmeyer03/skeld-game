@@ -106,6 +106,10 @@ async function aiSayBudget(){console.log('AI say budget (cleanSay)');const p=awa
  ok('a 121-char say is no longer cut (old cap was 120)',r.c121===121);
  const src=HTML.toString(),calls=[...src.matchAll(/\bcleanSay\(/g)].length,body=(src.match(/function cleanSay\(t\)\{[^\n]*/)||[''])[0];
  ok('cleanSay: one definition + one call site, no 120/118 literals left in it',calls===2&&!/\b(120|118|60)\b/.test(body)&&/AI_SAY_MAX/.test(body),'cleanSay( occurrences '+calls);
+ const q=await p.evaluate(()=>{__K.newGame({imp:false});G.mode='play';G.t=30;callMeeting('button',G.player,null);const M=G.M;M.phase='discuss';const A=G.agents,bot=A.find(a=>a.alive&&!a.human&&!a.imp),o=A.filter(a=>a!==bot).map(a=>a.id);
+  M.lines=[{who:o[0],text:bot.name+', nice outfit by the way.'},{who:o[1],text:bot.name+', why were you following me?'}];for(let k=0;k<34;k++)M.lines.push({who:o[k%5],text:'Line '+k+': I was doing tasks in Records and Navigation, then walked past Storage and the Reactor without seeing anything odd at all today.'});M.shown=M.lines.length;
+  const s=aiBody(bot,M),j=JSON.parse(s);return {bytes:new TextEncoder().encode(s).length,c:j.chat.some(c=>/outfit/.test(c.text)),q:j.chat.some(c=>/following/.test(c.text)),newest:/^Line 33:/.test(j.chat[j.chat.length-1].text)};});
+ ok('AI request: lines speaking to the bot survive the 30-line and 4000-byte chat cuts',q.c&&q.q&&q.newest&&q.bytes<=4000,JSON.stringify(q));
  await p.context().close();}
 
 async function deathNotice(){console.log('Own death notice (B)');const p=await page(390,844);

@@ -1929,15 +1929,24 @@ const MEM_ORDER=['role','now','hard','unc','vote','pub','sight'];
 function memFlat(C){const m=[];for(const k of MEM_ORDER)m.push(...C[k]);return m;}
 function botMemories(b,M){return memFlat(memClasses(b,M));}
 function topAccused(M){const sc={};for(const c of M.claims)if(['accuse','witness','contra','vent','tracked'].includes(c.type)&&!(M.aiOn&&c.type==='contra'))sc[c.target]=(sc[c.target]||0)+1;let best=null,bv=0;for(const k in sc)if(sc[k]>bv){bv=sc[k];best=+k;}return best==null?'':G.agents[best].name;}
-function aiBody(b,M){const A=G.agents;const C=memClasses(b,M);const body={botId:b.name,meeting:{phase:M.phase==='vote'?'voting':'discussion',round:M.round||G.round||1,accused:topAccused(M),dead:A.filter(a=>!a.alive).map(a=>a.name)},
-  memories:[],chat:M.lines.slice(0,M.shown).filter(l=>l.who!==-2&&!l.ghost).map(l=>({speaker:l.who>=0?A[l.who].name:'System',text:String(l.text).slice(0,280)})).slice(-30),targets:A.filter(a=>a.alive&&a!==b).map(a=>a.name)};
+function aiBody(b,M){const A=G.agents;const C=memClasses(b,M);const body=aiChatTrim({botId:b.name,meeting:{phase:M.phase==='vote'?'voting':'discussion',round:M.round||G.round||1,accused:topAccused(M),dead:A.filter(a=>!a.alive).map(a=>a.name)},
+  memories:[],chat:M.lines.slice(0,M.shown).filter(l=>l.who!==-2&&!l.ghost).map(l=>({speaker:l.who>=0?A[l.who].name:'System',text:String(l.text).slice(0,280)})),targets:A.filter(a=>a.alive&&a!==b).map(a=>a.name)},b.name);
  return packBody(body,C);}
 // 4000-byte budget. Order: oldest chat down to 6 lines; then round-robin oldest public note / oldest own sighting;
 // then remaining chat; then uncertain, own votes, this-meeting notes, oldest hard evidence. Role lines are never trimmed.
+/* Chat trimming for the AI request keeps lines in which someone else speaks to the bot by name (a question, an accusation,
+ small talk, a compliment), the same rule the relay applies: a plain oldest-first cut dropped an early compliment before
+ the model ever saw it. aiChatTrim: newest 30 lines plus up to 10 older lines naming the bot, in order. chatDropAt: the
+ oldest line that does not name the bot (the oldest line if they all do). */
+function namesBot(c,name){return c.speaker!==name&&new RegExp('\\b'+String(name).replace(/[-]/g,'\\-')+'\\b','i').test(c.text);}
+function aiChatTrim(body,name){const all=body.chat,max=30;if(all.length<=max)return body;const keep=new Set();
+ for(let i=all.length-1,n=0;i>=0&&n<10;i--)if(namesBot(all[i],name)){keep.add(i);n++;}for(let i=all.length-1;i>=0&&keep.size<max;i--)keep.add(i);
+ body.chat=[...keep].sort((a,b)=>a-b).map(i=>all[i]);return body;}
+function chatDropAt(chat,name){const j=chat.findIndex(c=>!namesBot(c,name));return j<0?0:j;}
 function packBody(body,C){const fits=()=>{body.memories=memFlat(C);const s0=JSON.stringify(body);return byteLen(s0)<=4000?s0:null;};let str=fits();let rr=0;
- while(!str){if(body.chat.length>6)body.chat.shift();
+ while(!str){if(body.chat.length>6)body.chat.splice(chatDropAt(body.chat,body.botId),1);
   else if(C.pub.length||C.sight.length){const k=(rr++%2===0)?(C.pub.length?'pub':'sight'):(C.sight.length?'sight':'pub');C[k].shift();}
-  else if(body.chat.length)body.chat.shift();
+  else if(body.chat.length)body.chat.splice(chatDropAt(body.chat,body.botId),1);
   else if(C.unc.length)C.unc.shift();else if(C.vote.length)C.vote.shift();else if(C.now.length)C.now.pop();else if(C.hard.length)C.hard.shift();
   else{C.role=C.role.map(x=>x.slice(0,80));body.targets=body.targets.slice(0,9);str=JSON.stringify(Object.assign(body,{memories:memFlat(C)}));break;}
   str=fits();}
