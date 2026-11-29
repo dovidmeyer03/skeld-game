@@ -1654,11 +1654,14 @@ function netTick(dt){netWatchdog(dt);if(!NET.ws)return;NET.pingT+=dt;if(NET.ping
  if(NET.role==='host'&&NET.inGame&&G.agents){NET.snapT+=dt;if(NET.snapT>=0.1){NET.snapT=0;const base=buildSnap();for(const h of G.agents)if(h.remote)netSend({type:'snapshot',to:h.remote,data:filterSnap(base,h)});}
   NET.privT+=dt;if(NET.privT>=0.5){NET.privT=0;for(const a of G.agents)if(a.remote)sendPriv(a);}}}
 // ---------- host side ----------
-function hostStart(opts){const seatCap=Math.max(0,clamp(Math.round(CFG.players||10),4,10)-1);const humans=NET.players.filter(q=>!q.isHost&&q.clientId!==NET.myId).slice(0,seatCap).map(q=>{const o=LG.others&&LG.others[q.clientId];return Object.assign({},q,{cos:o?{colIdx:o.colIdx,hat:o.hat,pants:o.pants,shirt:o.shirt}:null});});newGame(Object.assign({mp:humans,name:NET.name,myCos:LG.me?{colIdx:LG.me.colIdx,hat:LG.me.hat,pants:LG.me.pants,shirt:LG.me.shirt}:null},opts||{}));LG.active=false;NET.inGame=true;
- netSend({type:'event',data:{k:'start',proto:PROTO,min:PROTO_MIN_PEER,cfg:CFG,agents:G.agents.map(a=>[a.id,a.name,a.col,a.remote||(a.isPlayer?NET.myId:null),(COSMAP[a.col]||{}).hat||'none',(COSMAP[a.col]||{}).pants||'none',(COSMAP[a.col]||{}).shirt||'none'])}});
+function hostStart(opts){if(NET.inGame&&G.agents&&G.mode!=='lobby')return;/* one start per round: a second START (double click / lounge station + button) re-rolled every seat */const seatCap=Math.max(0,clamp(Math.round(CFG.players||10),4,10)-1);const humans=NET.players.filter(q=>!q.isHost&&q.clientId!==NET.myId).slice(0,seatCap).map(q=>{const o=LG.others&&LG.others[q.clientId];return Object.assign({},q,{cos:o?{colIdx:o.colIdx,hat:o.hat,pants:o.pants,shirt:o.shirt}:null});});newGame(Object.assign({mp:humans,name:NET.name,myCos:LG.me?{colIdx:LG.me.colIdx,hat:LG.me.hat,pants:LG.me.pants,shirt:LG.me.shirt}:null},opts||{}));LG.active=false;NET.inGame=true;G.ep=newCode();
+ netSend({type:'event',data:startMsg()});
  for(const a of G.agents)if(a.remote)sendPriv(a);
  {const old=G.agents.filter(a=>a.remote&&protoOf((NET.peerProto||{})[a.remote])<PROTO).map(a=>a.name);if(old.length)G.toast={t:6,text:old.join(', ')+(old.length>1?' are':' is')+' on an older version. Ask them to refresh before the next round.'};}
  NET.players.filter(q=>!q.isHost&&q.clientId!==NET.myId).slice(seatCap).forEach(q=>sendTo(q.clientId,{k:'full'}));}
+/* Round epoch: every snapshot carries the id of the round's agent list. A client whose list is from another round (it
+ missed a 'start') would label the new round's alive/dead bits with the old names; it now asks for the list again. */
+function startMsg(){return{k:'start',proto:PROTO,min:PROTO_MIN_PEER,cfg:CFG,ep:G.ep,agents:G.agents.map(a=>[a.id,a.name,a.col,a.remote||(a.isPlayer?NET.myId:null),(COSMAP[a.col]||{}).hat||'none',(COSMAP[a.col]||{}).pants||'none',(COSMAP[a.col]||{}).shirt||'none'])};}
 function hostToLobby(){NET.inGame=false;netSend({type:'event',data:{k:'lobby'}});G={mode:'lobby',rt:G.rt||0};loungeReturn();}
 function seatLeft(cid){const a=G.agents&&G.agents.find(q=>q.remote===cid);if(!a)return;a.remote=null;a.human=false;a.in=null;a.padHold=-1;a.typing=false;a.path=[];a.cur=null;a.wait=0;a.goalTag='';a.inVent=null;
  a.tasks=a.tasks.map(t=>{if(t.done)return{x:0,y:0,dur:0,done:true};const st=STN[TASKDEF[t.kind].st[t.step]]||STN.wires;const q=snap(st.x,st.y+22);return{x:q.x,y:q.y,dur:rand(11,17),done:false};});G.toast={t:3,text:a.name+' left; a bot took over their seat.'};}
@@ -1693,6 +1696,7 @@ function hostAction(a,d){const M=G.M,play=G.mode==='play';
  case 'vis':a.vis=(d.v==='scan'&&!a.imp&&a.alive&&dist(a.x,a.y,STN.scan.x,STN.scan.y)<40)?'scan':null;break;
  case 'shot':if(!a.imp&&dist(a.x,a.y,STN.meteors.x,STN.meteors.y)<70)worldShot();break;
  case 'hello':hostNoteProto(a.remote,d.proto);break;
+ case 'resync':if(G.ep){sendTo(a.remote,Object.assign(startMsg(),{resync:1}));sendPriv(a);}break;
  case 'seen':if(M&&(d.ph==='results'||d.ph==='eject')&&d.ph===M.phase){const S=(M.seenAt=M.seenAt||{})[d.ph]=(M.seenAt[d.ph]||{});if(S[a.id]==null)S[a.id]=M.t;}break;
  case 'vote':if(M&&M.phase==='vote'&&a.alive&&M.votes[a.id]===undefined){if(d.t==='skip'){M.votes[a.id]='skip';voteLanded(a.id);}else{const t=at(G.agents,d.t);if(t&&t.alive){M.votes[a.id]=t.id;voteLanded(a.id);}}}break;
  case 'govote':if(M&&M.phase==='discuss'&&a.alive){M.ready=M.ready||{};M.ready[a.id]=1;}break;
@@ -1712,7 +1716,7 @@ function filterSnap(base,h){const sn=Object.assign({},base);if(!h.alive&&(G.gch|
  return sn;}
 function sendPriv(a){if(a&&a.remote&&isHost())sendTo(a.remote,privFor(a));}
 function buildSnap(){const r1=x=>Math.round(x*10)/10;
- const sn={k:'s',m:G.mode,t:r1(G.t),a:G.agents.map(a=>[Math.round(a.x),Math.round(a.y),a.face<0?-1:1,a.moving?1:0,a.alive?1:0,a.inVent!=null?1:0,a.vis==='scan'?1:0]),
+ const sn={k:'s',ep:G.ep,m:G.mode,t:r1(G.t),a:G.agents.map(a=>[Math.round(a.x),Math.round(a.y),a.face<0?-1:1,a.moving?1:0,a.alive?1:0,a.inVent!=null?1:0,a.vis==='scan'?1:0]),
   b:G.bodies.map(b=>[b.id,Math.round(b.x),Math.round(b.y),b.reported?1:0]),td:CFG.taskBar==='always'?G.tasksDone:CFG.taskBar==='meetings'?G.tasksShown:0,tt:G.tasksTotal,bc:Math.max(0,Math.round(G.buttonCD)),
   sh:G.shots.map(q=>[Math.round(q.x),Math.round(q.y),q.side,Math.round(q.t*100)/100]),cw:camsWatched()?1:0,vo:VENTS.filter(v=>v.open>0).map(v=>v.id)};
  if(G.sab){const S=G.sab;sn.sab={ty:S.type,t:r1(S.t),f:S.pts.map(q=>q.fixed?1:0),c:S.code,h:(S.held||[]).map(x=>x?1:0)};}
@@ -1750,7 +1754,7 @@ function clientStart(d){NET.dropped=false;if(d.cfg){CFG=clampCfg(d.cfg);}if(d.pr
  G={mode:'reveal',rt:G.rt||0,revealT:0,t:0,agents:[],bodies:[],deaths:[],killCD:1e9,pKillCD:KILL_CD,pAbCD:10,sabCD:999,sab:null,M:null,buttonUsed:false,buttonCD:15,mg:null,fx:[],cam:{x:BELL.x,y:BELL.y},flash:0,deathFx:null,lastMeetT:0,tasksDone:0,tasksTotal:1,mapOpen:false,tasksOpen:true,alarmT:0,toast:null,end:null,shots:[],abT:null,killT:null,voteT:{},ptrack:null,sabMenu:false,engCount:0,roleList:[],playerImp:false};
  COSMAP={};for(const r of ag){if(/^#[0-9a-f]{6}$/i.test(r[2]))COSMAP[r[2]]={hat:HAT_IDS.includes(r[4])?r[4]:'none',pants:PANT_IDS.includes(r[5])?r[5]:'none',shirt:shirtOk(r[6])};}
  for(const r of ag){if(!Array.isArray(r))continue;const [id,name,col,cid]=r;if(!Number.isInteger(id)||id<0||id>=10)continue;G.agents[id]={id,name:String(name).slice(0,14),col:/^#[0-9a-f]{6}$/i.test(col)?col:'#cccccc',x:BELL.x,y:BELL.y,tx:BELL.x,ty:BELL.y,face:1,walk:Math.random()*6,moving:false,alive:true,imp:false,isPlayer:cid===NET.myId,remote:cid||null,human:!!cid,inVent:null,vis:null,lunge:0,shieldT:0,role:null,tasks:[],trail:[],snaps:[],witness:[],visual:[],ventSaw:[],claimEng:false,ventT:0};}
- G.player=G.agents.find(a=>a&&a.isPlayer);NET.lastVis=null;NET.typing=false;}
+ G.player=G.agents.find(a=>a&&a.isPlayer);G.ep=typeof d.ep==='string'?d.ep:null;NET.lastVis=null;NET.typing=false;}
 /* Same object is kept for the same uid, so a minigame opened on it stays valid across priv refreshes. A local completion
  is shown at once (pend); if the host has not confirmed it after 1.5s it is resent (host is idempotent per uid+step),
  and after 3 tries the host's truth wins so the list never shows work the crew total does not have. */
@@ -1763,7 +1767,7 @@ function applyPriv(d){if(!G.agents||!G.player)return;const p=G.player;p.imp=!!d.
  const old=p.tasks||[];p.tasks=(d.tasks||[]).map((r,i)=>reconcileTask(r[4]!=null?old.find(o=>o.uid!=null&&o.uid===r[4]):old[i],r));/* hosts on protocol 1 send no uid: keep the object at the same position */
  G.pKillCD=+d.kcd||0;G.pAbCD=+d.abCD||0;p.inVent=d.inVent==null?null:d.inVent;p.ventT=+d.ventT||0;G.ptrack=d.ptrack==null?null:d.ptrack;G.ptrackT=+d.ptrackT||0;p.meetingsLeft=d.meetingsLeft;G.buttonUsed=!!d.bellUsed;G.sabCD=+d.sabCD||0;
  for(const a of G.agents){a.shieldT=(d.shields||[]).includes(a.id)?30:0;a.shieldBy=p.role==='guardian'&&a.shieldT?p.id:null;}G.deaths=(d.deaths||[]).map(x=>({victim:x[0],t:x[1]}));G.engCount=d.engCount||0;G.roleList=d.roleList||[];}
-function applySnap(sn){if(!G.agents||!G.player)return;const prev=G.mode;const p=G.player;const wasAlive=p.alive;
+function applySnap(sn){if(!G.agents||!G.player)return;if(typeof sn.ep==='string'&&G.ep!==sn.ep){/* agent list from another round: never draw it with this round's data */const now=Date.now();if(!NET.resyncAt||now-NET.resyncAt>2000){NET.resyncAt=now;NET.epochMiss=(NET.epochMiss||0)+1;act({a:'resync'});}return;}const prev=G.mode;const p=G.player;const wasAlive=p.alive;
  if(G.mode!=='end')G.mode=sn.m;G.t=sn.t;
  (sn.a||[]).forEach((r,i)=>{const a=G.agents[i];if(!a)return;if(!Array.isArray(r)){if(!a.isPlayer)a.netHidden=true;return;}if(a.netHidden){a.netHidden=false;a.x=r[0];a.y=r[1];}const [x,y,f,mv,al,iv,vs]=r;a.tx=x;a.ty=y;a.alive=!!al;if(!a.isPlayer)a.vis=vs?'scan':null;/* own vis is local intent: adopting the host echo re-sent 'scan' after the scan closed (stuck halo) */
   if(a.isPlayer){if(a.netInit==null||prev!==sn.m||dist(a.x,a.y,x,y)>70||p.inVent!=null||G.mg){a.x=x;a.y=y;a.netInit=1;}else{a.x+=(x-a.x)*0.12;a.y+=(y-a.y)*0.12;}}
